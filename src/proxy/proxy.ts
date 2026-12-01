@@ -650,6 +650,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     const nextChanged = new Set<string>();
     const reg = Object.create(null) as Record<string, ToolEntry>;
     const keyParts: string[] = [];
+    const exposedDefs: string[] = []; // name:definitionHash of every exposed tool (M2-22b)
     const counts = new Map<string, number>();
     for (const t of tools) {
       const nm = t['name'];
@@ -690,6 +691,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         if (pin === undefined && requirePins) { ign.no_pin++; continue; }
         if (pin !== undefined && pin !== hash) { nextChanged.add(nm); ign.schema_changed++; continue; }
         nextExposed.add(nm);
+        exposedDefs.push(nm + ':' + hash);
         Object.defineProperty(reg, nm, {
           value: { fn: makeFn(nm), taintsSession: false }, enumerable: true, writable: true, configurable: true,
         });
@@ -703,12 +705,16 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       }
     }
     // the audited guard swap comes first: if it fails the whole refresh fails and the last good state stays
-    const regKey = JSON.stringify([...nextExposed].sort());
+    // M2-22b: the key covers each exposed tool's definition hash, not only its name, so a changed description or schema
+    // under the same name (an unpinned tool) is a registry replacement with its own durable row
+    exposedDefs.sort();
+    const regKey = JSON.stringify(exposedDefs);
+    const defsHash = createHash('sha256').update(regKey, 'utf8').digest('hex');
     if (regKey !== lastRegKey) {
       try {
         const hidden: Record<string, number> = {};
         for (const [k, v] of Object.entries(ign)) if (v > 0) hidden[k] = v;
-        admin.setTools(reg, { exposed_n: nextExposed.size, hidden });
+        admin.setTools(reg, { exposed_n: nextExposed.size, hidden, defs_hash: defsHash });
         lastRegKey = regKey;
       } catch {
         proxyLine('proxy_registry_refresh_failed', { reason: 'set_tools_failed' });
