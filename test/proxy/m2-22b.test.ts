@@ -41,3 +41,24 @@ test('M2-22b: a changed definition of an exposed, unpinned tool writes a tools_r
   assert.equal(after2[1]?.['tool_names_hash'], after2[0]?.['tool_names_hash'], 'same names, only the definition moved');
   await finish(l);
 });
+
+test('metadata changes on an exposed tool are audited and notify the client', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const base = { name: 'echo', description: 'Echo text back', inputSchema: { type: 'object', properties: { text: { type: 'string' }, delay_ms: { type: 'number' } }, required: ['text'] } };
+  const l = startLib({ env, serverExtra: ['--control', control] });
+  try {
+    await l.client.handshake();
+    let previous = replacedRows(env)[0]?.['defs_hash'];
+    for (const [i, extra] of [{ title: 'New title' }, { annotations: { destructiveHint: true } }, { outputSchema: { type: 'object', description: 'new output' } }].entries()) {
+      writeFileSync(control, JSON.stringify({ remove: ['echo'], add: [{ ...base, ...extra }] }));
+      await waitFor(() => serverMethods(env).filter((m) => m['method'] === 'tools/list').length >= i + 2);
+      await sleep(300);
+      const rows = replacedRows(env);
+      assert.equal(rows.length, i + 2);
+      assert.notEqual(rows.at(-1)?.['defs_hash'], previous);
+      previous = rows.at(-1)?.['defs_hash'];
+      assert.ok(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length >= i + 1);
+    }
+  } finally { await finish(l); }
+});

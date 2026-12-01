@@ -107,3 +107,27 @@ test('review r1: an over-long string under enum / const / default hides the tool
   assert.equal(names.includes('prose_ok'), true);
   await finish(l);
 });
+
+test('schema property names that resemble data keywords retain capped descriptions', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'keyword_names', inputSchema: { type: 'object', properties: { default: { description: 'x'.repeat(5000) }, enum: { title: 'y'.repeat(5000) } } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try {
+    const tools = await l.client.handshake();
+    const t = tools.find((x) => x['name'] === 'keyword_names');
+    assert.ok(t);
+    const props = (t['inputSchema'] as Json)['properties'] as Json;
+    assert.equal(((props['default'] as Json)['description'] as string).length, 4096);
+    assert.equal(((props['enum'] as Json)['title'] as string).length, 4096);
+  } finally { await finish(l); }
+});
+
+test('unknown schema keyword data is not shortened as prose', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'extension_data', inputSchema: { type: 'object', 'x-custom': { description: 'z'.repeat(5000) } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try { assert.equal((await l.client.handshake()).some((x) => x['name'] === 'extension_data'), false); }
+  finally { await finish(l); }
+});

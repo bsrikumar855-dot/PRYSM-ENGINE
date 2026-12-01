@@ -118,6 +118,7 @@ test('evaluateAcl: exactly one entry for the current user, others only SYSTEM/Ad
   assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W)', 'Everyone:(R)']), kp, 'alice'), false, 'Everyone');
   assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W)', 'NT AUTHORITY\\Authenticated Users:(R)']), kp, 'alice'), false, 'Authenticated Users');
   assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W)', 'HOST\\bob:(R)']), kp, 'alice'), false, 'another user as well');
+  assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W,D)', 'HOST\\bob:(D)']), kp, 'alice'), false, 'another principal with delete-only rights');
   assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W)', 'NT AUTHORITY\\SYSTEM:(I)(F)']), kp, 'alice'), false, 'inherited privileged entry');
   assert.equal(evaluateAcl(aclOut(kp, ['NT AUTHORITY\\SYSTEM:(F)', 'BUILTIN\\Administrators:(F)']), kp, 'alice'), false, 'no entry for the user');
   assert.equal(evaluateAcl(aclOut(kp, ['HOST\\alice:(R,W)', 'OTHER\\alice:(R)']), kp, 'alice'), false, 'two user entries');

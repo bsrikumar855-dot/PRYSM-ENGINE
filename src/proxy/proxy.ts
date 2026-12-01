@@ -64,37 +64,39 @@ function capText(s: string, max: number): string {
 const MAX_SCHEMA_KEY = 256;
 /** Keys whose string value is prose and may be shortened; any other over-long string changes meaning if cut. */
 const PROSE_KEYS = new Set(['description', 'title']);
-/** Keys whose whole subtree is data (a literal value), never prose, whatever its inner keys are called. */
-const DATA_KEYS = new Set(['enum', 'const', 'default', 'example', 'examples']);
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+const SCHEMA_ARRAYS = new Set(['allOf', 'anyOf', 'oneOf', 'prefixItems']);
+const SCHEMA_SINGLE = new Set(['additionalProperties', 'unevaluatedProperties', 'propertyNames', 'items', 'additionalItems', 'contains', 'unevaluatedItems', 'not', 'if', 'then', 'else', 'contentSchema']);
 
 /**
- * S-08 / F10: caps text nested in a server-supplied schema or annotations object. Only `description` and `title`
- * strings are shortened (counted in `n`); any other string over the cap (a `pattern`, `enum` or `const` value, whose
- * meaning a cut would change), any key over MAX_SCHEMA_KEY characters, or nesting deeper than 64 throws, and the tool
- * is then not listed (second review F and N5).
+ * Shorten prose only at recognized schema nodes. Unknown subtrees and annotations are data: shortening a string
+ * there could alter its meaning. Long data strings, long keys and excessive nesting make the tool unlisted.
  */
-function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null, data = false): unknown {
+function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null, kind: 'schema' | 'map' | 'array' | 'data' = 'schema'): unknown {
   if (depth > 64) throw new RangeError('too deep');
   if (typeof v === 'string') {
     if (v.length <= MAX_TEXT_FIELD) return v;
-    if (data || key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
+    if (kind !== 'schema' || key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
     n.n++;
     return capText(v, MAX_TEXT_FIELD);
   }
-  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null, data));
+  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null, kind === 'array' ? 'schema' : 'data'));
   if (typeof v === 'object' && v !== null) {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
       if (k.length > MAX_SCHEMA_KEY) throw new RangeError('long key');
-      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, k, data || DATA_KEYS.has(k)), enumerable: true, writable: true, configurable: true });
+      const child = kind === 'map' ? 'schema' : kind !== 'schema' ? 'data' :
+        PROSE_KEYS.has(k) && typeof x === 'string' ? 'schema' : SCHEMA_MAPS.has(k) ? 'map' : SCHEMA_ARRAYS.has(k) ? 'array' :
+        SCHEMA_SINGLE.has(k) ? 'schema' : 'data';
+      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, kind === 'map' ? null : k, child), enumerable: true, writable: true, configurable: true });
     }
     return out;
   }
   return v;
 }
-function capSchema(v: unknown, n: { n: number }): unknown | null {
+function capSchema(v: unknown, n: { n: number }, schema = true): unknown | null {
   try {
-    const c = capDeep(v, n);
+    const c = capDeep(v, n, 0, null, schema ? 'schema' : 'data');
     return JSON.stringify(c).length <= MAX_SCHEMA_CHARS ? c : null;
   } catch {
     return null;
@@ -652,7 +654,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     const nextChanged = new Set<string>();
     const reg = Object.create(null) as Record<string, ToolEntry>;
     const keyParts: string[] = [];
-    const exposedDefs: string[] = []; // name:definitionHash of every exposed tool (M2-22b)
+    const exposedDefs: string[] = []; // full whitelisted definitions of exposed tools (separate from legacy pins)
     const counts = new Map<string, number>();
     for (const t of tools) {
       const nm = t['name'];
@@ -671,18 +673,21 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       } catch { ign.bad_name++; continue; }
       const def: Msg = {};
       for (const f of LIST_FIELDS) if (Object.hasOwn(t, f)) def[f] = t[f];
+      let listedHash: string;
+      try { listedHash = createHash('sha256').update(jcs(def), 'utf8').digest('hex'); }
+      catch { ign.bad_name++; continue; }
       // S-08: descriptions are model-visible text from the server; cap them (pins still cover the original text)
       for (const f of ['title', 'description']) {
         const v = def[f];
         if (typeof v === 'string' && v.length > MAX_TEXT_FIELD) { def[f] = capText(v, MAX_TEXT_FIELD); capped++; }
         else if (v !== undefined && typeof v !== 'string') { delete def[f]; capped++; }
       }
-      // F10: text nested in schemas and annotations is capped too; a tool whose schema is still too large is not listed
+      // F10: cap schema prose; refuse long data or oversized schemas and annotations.
       let oversize = false;
       for (const f of ['inputSchema', 'outputSchema', 'annotations']) {
         if (def[f] === undefined) continue;
         const n = { n: 0 };
-        const c = capSchema(def[f], n);
+        const c = capSchema(def[f], n, f !== 'annotations');
         if (c === null) { oversize = true; break; }
         def[f] = c;
         capped += n.n;
@@ -693,22 +698,21 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         if (pin === undefined && requirePins) { ign.no_pin++; continue; }
         if (pin !== undefined && pin !== hash) { nextChanged.add(nm); ign.schema_changed++; continue; }
         nextExposed.add(nm);
-        exposedDefs.push(nm + ':' + hash);
+        exposedDefs.push(nm + ':' + listedHash);
         Object.defineProperty(reg, nm, {
           value: { fn: makeFn(nm), taintsSession: false }, enumerable: true, writable: true, configurable: true,
         });
         nextListed.push(def);
-        keyParts.push(nm + ':' + hash);
+        keyParts.push(nm + ':' + listedHash);
       } else if (listMode === 'show') {
         nextListed.push(def);
-        keyParts.push(nm + ':' + hash);
+        keyParts.push(nm + ':' + listedHash);
       } else {
         ign.not_in_policy++;
       }
     }
     // the audited guard swap comes first: if it fails the whole refresh fails and the last good state stays
-    // M2-22b: the key covers each exposed tool's definition hash, not only its name, so a changed description or schema
-    // under the same name (an unpinned tool) is a registry replacement with its own durable row
+    // Audit every whitelisted definition field, including fields outside the legacy schema pin.
     exposedDefs.sort();
     const regKey = JSON.stringify(exposedDefs);
     const defsHash = createHash('sha256').update(regKey, 'utf8').digest('hex');
