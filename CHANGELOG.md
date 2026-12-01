@@ -2,6 +2,12 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (production phase, 2026-12-01; DEC-68)
+
+Not published. Not independently reviewed.
+
+- Proxy: new opt-in flag `--min-definition-interval-ms N` limits registry swaps (durable rows and `list_changed`); changes inside the interval are deferred and coalesced, counted in `suppressed`. Off by default; default behaviour unchanged.
+
 ## Unreleased (round r4, 2026-12-01; DEC-66, DEC-67)
 
 Not published. Not independently reviewed.

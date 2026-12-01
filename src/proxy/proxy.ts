@@ -160,6 +160,13 @@ export interface ProxyOptions {
   killGraceMs?: number;
   /** Output buffer full (no drain) for longer than this => shutdown, exit 1 (default 30000). */
   clientStallMs?: number;
+  /**
+   * DEC-68: minimum time between two registry swaps (each is one durable `tools_replaced` row and one `list_changed`).
+   * 0 (default) = no limit. A change that arrives sooner is deferred, not dropped: calls and listings are withheld
+   * until one coalesced swap with the newest definitions runs; the number of deferred refreshes is counted in the
+   * next row (`suppressed`) and on the sink (`proxy_registry_refresh_deferred`).
+   */
+  minDefinitionIntervalMs?: number;
   storeWrap?: (s: Store) => Store;
 }
 
@@ -284,6 +291,8 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   const killGraceMs = opts.killGraceMs ?? 2000;
   const maxServerLine = opts.maxServerLineBytes ?? MAX_SERVER_LINE;
   if (!Number.isInteger(maxServerLine) || maxServerLine < 1024 || maxServerLine > MAX_SERVER_LINE_LIMIT) cfg('bad_option');
+  const minDefinitionIntervalMs = opts.minDefinitionIntervalMs ?? 0;
+  if (!Number.isInteger(minDefinitionIntervalMs) || minDefinitionIntervalMs < 0 || minDefinitionIntervalMs > 3_600_000) cfg('bad_option');
   const clientStallMs = opts.clientStallMs ?? 30_000;
   if (!Number.isInteger(clientStallMs) || clientStallMs <= 0) cfg('bad_option');
   const forwardTimeoutMs = opts.forwardTimeoutMs ?? 30_000;
@@ -540,6 +549,9 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   let schemaChanged = new Set<string>();
   let lastListKey: string | null = null;
   let lastRegKey: string | null = null;
+  let lastSwapAt: number | null = null; // DEC-68
+  let suppressed = 0; // refreshes deferred since the last swap (DEC-68)
+  let deferTimer: ReturnType<typeof setTimeout> | null = null;
   let goodOnce = false;
   // A server may change behaviour as soon as it announces a list change. Do not call it with a stale registry.
   let registryFresh = false;
@@ -726,11 +738,29 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     const regKey = JSON.stringify(exposedDefs);
     const defsHash = createHash('sha256').update(regKey, 'utf8').digest('hex');
     if (regKey !== lastRegKey) {
+      if (minDefinitionIntervalMs > 0 && lastSwapAt !== null && Date.now() - lastSwapAt < minDefinitionIntervalMs) {
+        // DEC-68: too soon after the previous swap. Nothing is swapped or listed (calls stay withheld by the freshness
+        // gate); one trailing refresh runs when the interval is over and picks up the newest definitions.
+        suppressed++;
+        const wait = lastSwapAt + minDefinitionIntervalMs - Date.now();
+        proxyLine('proxy_registry_refresh_deferred', { wait_ms: Math.max(0, wait), suppressed });
+        if (deferTimer === null) {
+          deferTimer = setTimeout(() => {
+            deferTimer = null;
+            if (shuttingDown) return;
+            void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
+          }, Math.max(1, wait));
+          deferTimer.unref();
+        }
+        return false;
+      }
       try {
         const hidden: Record<string, number> = {};
         for (const [k, v] of Object.entries(ign)) if (v > 0) hidden[k] = v;
-        admin.setTools(reg, { exposed_n: nextExposed.size, hidden, defs_hash: defsHash });
+        admin.setTools(reg, { exposed_n: nextExposed.size, hidden, defs_hash: defsHash, ...(suppressed > 0 ? { suppressed } : {}) });
         lastRegKey = regKey;
+        lastSwapAt = Date.now();
+        suppressed = 0;
       } catch {
         proxyLine('proxy_registry_refresh_failed', { reason: 'set_tools_failed' });
         return false;

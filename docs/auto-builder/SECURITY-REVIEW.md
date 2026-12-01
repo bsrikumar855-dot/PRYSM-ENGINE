@@ -222,4 +222,4 @@ Reviewer is not the author of those commits. Static reading, side-by-side runs o
 | R4-4 | Low (availability) | Calls refused while any refresh was in flight | Fixed (DEC-67): bounded wait; test fails on the previous code |
 | R4-5 | Low | A retry started by a call dropped its list_changed | Fixed (DEC-67); test fails on the previous code |
 | R4-6 | Info | Calls already dispatched, and unannounced server changes, are outside the gate | Documented (DEC-64, DEC-67) |
-| R4-7 | Low-Medium (open) | Definition churn throttle | Awaiting owner decision (DEC-65), not implemented |
+| R4-7 | Low-Medium | Definition churn throttle | Implemented as an opt-in, default-off limit (DEC-68); default behaviour still unbounded; owner confirmation of the option pending |

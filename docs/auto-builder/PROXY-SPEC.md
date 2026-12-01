@@ -129,3 +129,8 @@ Tests: `test/proxy/m2-22b.test.ts`, `test/proxy/s08-text.test.ts`.
 
 ## 16. Registry freshness amendment (DEC-64)
 A refresh request immediately makes the registry unavailable for new calls and listings until refresh succeeds and any changed exposed registry has been durably audited. Failure retains the last audited registry internally, but tools/list returns an error and calls return unavailable; a later server notification or client tools/list after the one-second retry interval retries. Already-dispatched calls and unannounced server behaviour changes are not stopped. `test/proxy/m2-22b.test.ts` covers the failed-append gate and recovery.
+
+## 16. Registry swap limit (DEC-68, opt-in)
+- `--min-definition-interval-ms N` (library `minDefinitionIntervalMs`): minimum time between two registry swaps; off when absent. The first swap is never delayed.
+- A refresh that would swap sooner is deferred: no swap, no row, no `list_changed`; calls and listings stay withheld (section 15 gate); sink line `{"prysm":"proxy_registry_refresh_deferred","wait_ms":..,"suppressed":..}`; one trailing refresh runs at the end of the interval and uses the newest definitions, and its `tools_replaced` row carries `suppressed`.
+- Nothing is silently dropped: the count is recorded; intermediate definitions are not individually audited.
