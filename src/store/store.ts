@@ -690,8 +690,12 @@ export function openStore(opts: OpenStoreOptions): Store {
       if (nonce === null || get('schema_version') !== SCHEMA_VERSION) throw new StoreError('corrupt');
       genesis = sha256Hex('prysm-genesis-v1:' + nonce);
       // no key file is read or created in read-only mode; only an explicitly supplied key is usable
-      if (opts.hmacKey !== undefined) key = Buffer.from(opts.hmacKey);
-      else protection = 'unknown';
+      if (opts.hmacKey !== undefined) {
+        key = Buffer.from(opts.hmacKey);
+        const digest = createHash('sha256').update(key).digest('hex');
+        const fullId = get('key_id_full');
+        if (get('key_id') !== digest.slice(0, 8) || (fullId !== null && fullId !== digest)) throw new StoreError('key_mismatch');
+      } else protection = 'unknown';
     } catch (e) {
       try { db.close(); } catch { /* ignore */ }
       if (e instanceof StoreError) throw e;
@@ -727,6 +731,8 @@ export function openStore(opts: OpenStoreOptions): Store {
         return r?.value ?? null;
       };
       const ins = db.prepare('INSERT OR IGNORE INTO meta(key, value) VALUES (?, ?)');
+      const existingNonce = get('nonce');
+      if (existingNonce !== null && get('key_id') === null) throw new StoreError('key_mismatch');
       ins.run('nonce', randomBytes(16).toString('hex'));
       genesis = sha256Hex('prysm-genesis-v1:' + (get('nonce') ?? ''));
       ins.run('schema_version', SCHEMA_VERSION);
@@ -794,9 +800,13 @@ export function openStore(opts: OpenStoreOptions): Store {
       if (opts.requireProtectedKey === true && opts.hmacKey === undefined && protection === 'unprotected') {
         throw new StoreError('key_unprotected');
       }
-      const keyIdHex = createHash('sha256').update(key).digest('hex').slice(0, 8);
+      const fullKeyId = createHash('sha256').update(key).digest('hex');
+      const keyIdHex = fullKeyId.slice(0, 8);
       ins.run('key_id', keyIdHex);
       if (get('key_id') !== keyIdHex) throw new StoreError('key_mismatch');
+      // Existing stores only have the short id. Pin the full digest transactionally on their first successful open.
+      ins.run('key_id_full', fullKeyId);
+      if (get('key_id_full') !== fullKeyId) throw new StoreError('key_mismatch');
       if (get('prune_open') === '1') {
         db.prepare("UPDATE meta SET value='0' WHERE key='prune_open'").run();
         db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('prune_flag_reset', '1')").run();
