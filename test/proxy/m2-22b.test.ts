@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanup } from '../support/tmp.ts';
-import { startLib, makeEnv, serverMethods, openAudit, rowsOf, waitFor, sleep } from '../support/proxy-kit.ts';
+import { startLib, makeEnv, policyDoc, definitionHash, toolText, serverMethods, openAudit, rowsOf, waitFor, sleep } from '../support/proxy-kit.ts';
+import { faulty } from '../support/guard-kit.ts';
 import type { Lib } from '../support/proxy-kit.ts';
 
 type Json = Record<string, unknown>;
@@ -60,5 +61,53 @@ test('metadata changes on an exposed tool are audited and notify the client', as
       previous = rows.at(-1)?.['defs_hash'];
       assert.ok(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length >= i + 1);
     }
+  } finally { await finish(l); }
+});
+
+// ---------------------------------------------------------------- round 2, step 3: pinned tools and failed registry writes
+const ECHO = { name: 'echo', description: 'Echo text back', inputSchema: { type: 'object', properties: { text: { type: 'string' }, delay_ms: { type: 'number' } }, required: ['text'] } };
+
+test('round 2: a pinned tool whose title changes stays callable (the pin does not cover title), but the change is audited and notified', async () => {
+  const pin = definitionHash({ name: 'echo', description: ECHO.description, inputSchema: ECHO.inputSchema });
+  const env = makeEnv(policyDoc({
+    echo: { risk: 'low', external_effect: false, read_only: true, fail_mode: 'closed', args: { text: { type: 'string' }, delay_ms: { type: 'number', optional: true } }, schema_hash: pin },
+  }));
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control] });
+  try {
+    await l.client.handshake();
+    assert.equal(replacedRows(env).length, 1);
+    writeFileSync(control, JSON.stringify({ remove: ['echo'], add: [{ ...ECHO, title: 'now with a title' }] }));
+    await waitFor(() => replacedRows(env).length >= 2);
+    await l.client.next((m) => m['method'] === 'notifications/tools/list_changed');
+    const listed = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
+    assert.equal(listed.find((t) => t['name'] === 'echo')?.['title'], 'now with a title');
+    assert.equal(toolText(await l.client.call('echo', { text: 'still-pinned' })), 'echo:still-pinned');
+  } finally { await finish(l); }
+});
+
+test('round 2: a metadata-only change whose audit append fails keeps the last good listing, sends no notification and writes no row; the next refresh succeeds', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  let failing = false;
+  const l = startLib({
+    env, serverExtra: ['--control', control],
+    proxy: { storeWrap: (s) => faulty(s, (ev) => failing && ev.kind === 'policy_activate' && (ev.outcome as Json | null)?.['event'] === 'tools_replaced') },
+  });
+  try {
+    await l.client.handshake();
+    failing = true;
+    writeFileSync(control, JSON.stringify({ remove: ['echo'], add: [{ ...ECHO, title: 'blocked title' }] }));
+    await waitFor(() => /set_tools_failed/.test(l.stderrText()));
+    const listed = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
+    assert.equal(listed.find((t) => t['name'] === 'echo')?.['title'], undefined, 'client still sees the last good definition');
+    assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length, 0);
+    assert.equal(replacedRows(env).length, 1, 'no row for the failed swap');
+    failing = false;
+    writeFileSync(control, JSON.stringify({ remove: ['echo'], add: [{ ...ECHO, title: 'second title' }] }));
+    await waitFor(() => replacedRows(env).length >= 2);
+    await l.client.next((m) => m['method'] === 'notifications/tools/list_changed');
+    const again = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
+    assert.equal(again.find((t) => t['name'] === 'echo')?.['title'], 'second title');
   } finally { await finish(l); }
 });
