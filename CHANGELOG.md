@@ -2,6 +2,20 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (round r1, 2026-12-01): open hardening items (DEC-56, DEC-57)
+
+Not published. These changes have not been independently reviewed.
+
+### Behaviour changes
+
+- **Proxy audit:** a changed definition (description or input schema) of an exposed tool under the same name now writes a `tools_replaced` row; rows carry a new `defs_hash` field (M2-22b).
+- **Proxy listing:** an over-long string under `enum`, `const`, `default`, `example` or `examples` hides the tool instead of being shortened.
+- **Key file on Windows:** the owner entry is `(R,W,D)` instead of `(R,W)`, so the owner can delete its key; a failed `whoami` lookup is no longer remembered for the process.
+
+### Docs
+
+- M2-05, M3-11 and M4-02 accepted with reasons; M3-12 and M3-13 closed as already fixed (DEC-57).
+
 ## 0.1.1 (2026-11-20): fixes from the second independent re-review (DEC-55)
 
 Not published to npm. These fixes have not been re-reviewed independently.

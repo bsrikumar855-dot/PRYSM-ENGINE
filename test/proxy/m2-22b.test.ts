@@ -9,7 +9,7 @@ import type { Lib } from '../support/proxy-kit.ts';
 
 type Json = Record<string, unknown>;
 after(cleanup);
-const finish = async (l: Lib): Promise<number> => { l.client.end(); return l.exit; };
+const finish = async (l: Lib): Promise<number> => { l.client.end(); return l.done; };
 
 function replacedRows(env: ReturnType<typeof makeEnv>): Json[] {
   const s = openAudit(env);
