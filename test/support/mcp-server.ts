@@ -30,6 +30,10 @@ if (grandchildFile !== undefined) {
   writeFileSync(grandchildFile, String(gc.pid));
 }
 const pageSize = Number(opt('--page-size') ?? '0');
+// --list-delay <from>:<ms>: tools/list requests numbered <from> and later are answered after <ms> milliseconds
+const [listDelayFromRaw, listDelayMsRaw] = (opt('--list-delay') ?? '0:0').split(':');
+const listDelayFrom = Number(listDelayFromRaw);
+const listDelayMs = Number(listDelayMsRaw);
 if (argv.includes('--stderr-noise')) {
   process.stderr.write('\u001b[31mansi\u001b[0m\rcarriage\u2028sep\u2029para\u0085nel bell\u0007 tab\tok\n');
   process.stderr.write('L'.repeat(3000) + '\n');
@@ -190,6 +194,11 @@ rl.on('line', (line) => {
       if (failList.has(listRequests)) { error(id, -32603, 'list failed'); return; }
       const p = (m['params'] ?? {}) as Json;
       const start = typeof p['cursor'] === 'string' ? Number(p['cursor']) : 0;
+      if (listDelayMs > 0 && listRequests >= listDelayFrom) {
+        const snapshot = tools.slice();
+        setTimeout(() => { result(id, { tools: snapshot }); }, listDelayMs);
+        return;
+      }
       if (pageSize > 0) {
         const page = tools.slice(start, start + pageSize);
         const next = start + pageSize < tools.length ? { nextCursor: String(start + pageSize) } : {};

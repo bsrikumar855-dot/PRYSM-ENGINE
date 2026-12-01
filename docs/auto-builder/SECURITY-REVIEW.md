@@ -1,8 +1,8 @@
 # Security review
 
-**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The DEC-50..54 fixes were re-reviewed once; the revisions made after that second review (DEC-55) have not been re-reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
+**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The r2 changes were independently reviewed in r3; the DEC-63..65 changes have not been independently re-reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
 
-Open items (all Medium or lower): M2-22b, M2-05, M3-11, M3-12, M4-02 (earlier milestones, unchanged), and the residual risks listed at the end of the P1 re-review section below. Fixed or mitigated in the production phase: S-02 (mitigated by the host-only agent facet; the raw `guard.call` still trusts its caller by design), S-03, S-04, S-05 (mitigated), S-06, S-07, S-08 (mitigated), S-09, M2-21, M2-22a, M5-05 and the explain wording for uninterpretable values (DEC-43 to DEC-54).
+Open items (all Medium or lower): the residual risks listed at the end of the P1 re-review section below, and three earlier Low items that are accepted with reasons (DEC-57): M2-05, M3-11, M4-02. M2-22b was fixed in round r1 (DEC-56); M3-12 and M3-13 were already fixed and are closed. The first r1 pass was performed by the author; the independent follow-up is recorded below (DEC-58). Fixed or mitigated in the production phase: S-02 (mitigated by the host-only agent facet; the raw `guard.call` still trusts its caller by design), S-03, S-04, S-05 (mitigated), S-06, S-07, S-08 (mitigated), S-09, M2-21, M2-22a, M5-05 and the explain wording for uninterpretable values (DEC-43 to DEC-54).
 
 ## Register (source: security-engineer report 2026-10-30; resolution in DECISIONS.md)
 
@@ -67,13 +67,13 @@ N-01..N-04 Closed (independent probes). No confirmed Critical or High. Medium: M
 Closed: M2-01, M2-03 (ACL verified; residual M2-11), M2-06, M2-07, M2-08, M2-09; N-01..N-04. New: M2-10 Medium Confirmed (pruned-history check bypassable via expectPruned/allowPruned with forged second checkpoint), M2-11 Low (ACL principal from env var; Everyone accepted; meta trusted), M2-12 Medium Confirmed (rate limiter lets 1000 junk calls suppress later deny and tool_result rows), M2-13 Medium/Low (taint shed via stale handle after eviction), M2-14 Low/Medium design (setTools reachable and unaudited). Fixes specified in AUDIT-SPEC section 6. No Critical/High. P-07 and P-21 Open until M2-10/M2-12 fixed; P-02 residual M2-13.
 
 ### M2 gate final (security-engineer pass 3, 2026-10-31): CLOSED for M2
-M2-10, M2-11, M2-12 (cross-class), M2-13, M2-14 Closed with evidence. Open (not blocking): M2-21 [fixed in the production phase, DEC-46 and DEC-52] Medium/Low (single-class best-effort flood still hides later evidence of the same class; fix: coalesce repeated deny rows, per-session budgets; task T-4.5), M2-22a [fixed in the production phase, DEC-53] Low (evaluateAcl accepts any DOMAIN-qualified account with the same user name; compare full name or SID; task T-6.5), M2-22b Low (tools_replaced row hashes names only), M2-05 Low (taint in-memory only, documented). Documented limits: chain unkeyed so tail truncation and full recompute are undetected without an external anchor; allowPruned accepts any pruning; key file beside DB by default (key_colocated warning); POSIX key mode and non-English icacls output untested. No confirmed Critical or High. This is not a claim that the system is secure.
+M2-10, M2-11, M2-12 (cross-class), M2-13, M2-14 Closed with evidence. Open (not blocking): M2-21 [fixed in the production phase, DEC-46 and DEC-52] Medium/Low (single-class best-effort flood still hides later evidence of the same class; fix: coalesce repeated deny rows, per-session budgets; task T-4.5), M2-22a [fixed in the production phase, DEC-53] Low (evaluateAcl accepts any DOMAIN-qualified account with the same user name; compare full name or SID; task T-6.5), M2-22b Low [fixed in round r1, DEC-56] (tools_replaced row hashed names only), M2-05 Low (taint in-memory only, documented). Documented limits: chain unkeyed so tail truncation and full recompute are undetected without an external anchor; allowPruned accepts any pruning; key file beside DB by default (key_colocated warning); POSIX key mode and non-English icacls output untested. No confirmed Critical or High. This is not a claim that the system is secure.
 
 ### M3 gate pass 1 (security-engineer M3-01..M3-06; critical-reviewer; QA black-box; 2026-10-31)
 No Critical/High. Medium M3-01 (client notifications/progress and initialize params forwarded unvalidated to the server: unpoliced data channel up to 1 MiB, no audit) Open. Low: M3-02 (U+2028/2029/0085 unescaped on output, desync of readline-based servers), M3-03 (proxy-written deny rows not accounted when rate-limited), M3-04 (server stderr unsanitised), M3-05 (pins optional and list-time only), M3-06 (process-tree cleanup, spawn exit code). Critical-reviewer majors: oversize result kills proxy, Windows launch/orphan processes, untested guarantees. Fixes specified in PROXY-SPEC section 9. Held: method confusion, duplicate-key smuggling (top-level rejected, nested last-wins = snapshot), id collisions, snapshot forwarding (NFC, __proto__ blocked), deep nesting (400k levels), 50 MiB no-newline, cancel races (200 rounds), canary leaks, no execution without prior decision row. Register: P-01, P-03, F-03 Closed through the proxy; P-09 Closed with documented residuals; P-17 Closed for M3 scope (no new runtime deps).
 
 ### M3 gate pass 2 re-verification (security-engineer, 2026-11-01)
-M3-01..M3-06 Closed with evidence. P-01, P-03, F-03 Closed through the proxy; P-09 Closed with documented residuals (parallel already-decided calls, restart resets taint, unpinned tools warned only); P-17 Closed for M3 scope (no new runtime dependency; no dependency scan). New Low (open until fixed in section 10): M3-11 (one oversize server result fails all concurrent calls; fails closed, documented), M3-12 (client that never drains blocks shutdown), M3-13 (PRYSM_PROXY_TEST_FATAL hook in production CLI). Not checked: SIGINT/SIGTERM on a real Windows console, memory at the 64 MiB line cap, CLI path of the synchronous spawn throw (lead found it exits 2 not 3), real third-party servers. No claim that the system is secure.
+M3-01..M3-06 Closed with evidence. P-01, P-03, F-03 Closed through the proxy; P-09 Closed with documented residuals (parallel already-decided calls, restart resets taint, unpinned tools warned only); P-17 Closed for M3 scope (no new runtime dependency; no dependency scan). New Low (open until fixed in section 10): M3-11 (one oversize server result fails all concurrent calls; fails closed, documented; accepted, DEC-57), M3-12 (client that never drains blocks shutdown; fixed in section 10, closed), M3-13 (PRYSM_PROXY_TEST_FATAL hook in production CLI; removed, closed). Not checked: SIGINT/SIGTERM on a real Windows console, memory at the 64 MiB line cap, CLI path of the synchronous spawn throw (lead found it exits 2 not 3), real third-party servers. No claim that the system is secure.
 
 ### M4 gate (CLI + static report) closed, 2026-11-02
 security-engineer (2 passes): no Critical/High. M4-01 (--out names ending in dot/space) Closed, M4-03 (forged DB recursive view hang; schema allow-list on every open) Closed, M4-11 (anchor could not verify pruned stores and steered operators to --no-verify) Closed, M4-12 (ANALYZE statistics tables rejected) Closed, M4-02 (read-only opens leave -wal/-shm files) Open by design, documented. critical-reviewer (2 passes): MAJOR report named permit rules as the cause of a block Closed (outcome.deny_n plus shared src/explain), CLI non-rule-denial divergence Closed, test gaps added. Register: P-08 and P-10 Closed for M4 (no values, keys or absolute paths in CLI/report; HTML, terminal and JSON injection held under hostile rows built via raw store.append). Limits: symlink refusal not exercised on this OS; no real-browser testing of print or screen readers; forged-index/attached-schema tricks against checkSchema only partly probed; very large stores untested beyond 6000 rows. No claim that the system is secure.
@@ -152,7 +152,7 @@ Methods as before (static inspection, project checks, local PoC scripts on Windo
 
 Residual risks after the second round (not exhaustive):
 - the raw `guard.call` trusts its caller, so hosts must hand agents only `forAgent`;
-- capped server text can still carry a prompt injection; pins are the only full control and stay opt-in;
+- capped server text can still carry a prompt injection; pins are opt-in and cover only name, description and inputSchema, not all model-visible metadata or runtime behaviour;
 - within one best-effort class, a party that chooses the signature (a server, for forwarded rows) can exhaust that class's per-signature guarantee; drops stay counted;
 - the Windows handle race on the temp key file (N4);
 - the key file owner is not checked;
@@ -161,3 +161,65 @@ Residual risks after the second round (not exhaustive):
 - a key created on localised Windows by an older version may be judged unprotected until it is recreated;
 - the differential does not model `matched_unparseable`, so explanations are covered by tests only;
 - POSIX and macOS behaviour is checked only by CI.
+
+## Round r1 (2026-12-01): open items and a first-pass re-read of the DEC-50..55 commits
+Method: the author of the r1 fixes re-read the DEC-50..55 diff (be11400..1f17358) and ran the project's tests. No independent reviewer was involved, so this is **not** an independent re-review. Static reading, the project's tests and local probes only. No penetration testing, no dependency audit. This section records evidence found; it makes no claim of security. The independent follow-up is recorded in the next section.
+
+| Id | Sev | Finding | Status |
+|---|---|---|---|
+| R1-1 / M2-22b | Low | An exposed, unpinned tool whose description or schema changed under the same name left no tools_replaced row | Fixed (DEC-56): row carries defs_hash; `test/proxy/m2-22b.test.ts` fails on the previous code. Annotations and outputSchema are not in the hash |
+| R1-2 | Low (found by the D: baseline run) | Key ACL `(R,W)` has no DELETE: the owner could not remove its own key where it lacked delete-child rights on the parent; 4 tests failed and a temp link was left | Fixed (DEC-56): `(R,W,D)`. `test/store/identity.test.ts` |
+| R1-3 | Low | Strings under enum/const/default/examples were shortened when their inner key was description or title, changing the literal | Fixed (DEC-56). `test/proxy/s08-text.test.ts` |
+| R1-4 | Low | A failed whoami was cached for the process, so one timeout failed every later key check closed | Fixed (DEC-56). `test/store/identity.test.ts` |
+| M2-05, M3-11, M4-02 | Low | See DEC-57 | Accepted with reasons; M4-02 reproduced |
+| M3-12, M3-13 | Low | Register entries were stale | Closed (already fixed and tested) |
+
+Read and found no defect in: the per-argument explanation flag (DEC-54 / DEC-55 revision), per-class signature sets (DEC-55), the temp-file sweep (age-gated, name pattern and regular files only), protocolVersion refusal, forwarded client notification rows. Not covered: Windows ACL behaviour on localised systems, POSIX and macOS (CI only), real third-party MCP servers.
+
+
+## Independent round r1 review (2026-12-01)
+Static inspection of the r1 diff and DEC-50..55 paths, targeted Windows tests and the project checks; no penetration test, third-party server, localised Windows, or POSIX/macOS execution. Three added tests were first run against the previous code and failed, then passed with DEC-58.
+
+- **R2-1, Low, fixed:** title, annotations and outputSchema changed without a `tools_replaced` row or list-change notification. The audit/list hash covers all whitelisted fields; legacy policy pins still exclude those three fields (DEC-58).
+- **R2-2, Low, fixed:** a property named `default` or `enum` was mistaken for a literal subtree and could hide the tool. Schema maps are distinguished from keywords.
+- **R2-3, Low, fixed:** an unknown schema keyword containing an over-long `description` was shortened, potentially changing extension data. Unknown subtrees and annotations now fail closed on long strings.
+- **ACL:** the added DELETE right belongs to the same trusted account; any additional unprivileged ACE remains rejected. Directory protection, file owner validation and the Windows creation handle race remain deployment limits.
+- **M2-05 / M3-11 / M4-02:** retain acceptance, with the sidecar content claim corrected in DEC-57; a live WAL can contain event data.
+- **DEC-50..55 review:** inspected lexical path and URL matching, per-predicate deny uncertainty, snapshot/provenance and sticky session taint, registry swap and decision-before-execute failure paths, and forwarded-message taint. No additional confirmed bypass was found in this pass. The matchers depend on sink parity and symlink/junction containment; taint does not cover already-decided concurrent calls or survive a restart.
+
+## Round r2 (2026-12-01): independent review of the DEC-58 changes (reviewer is not the author of 545a784)
+Static reading of commit 545a784 and its tests, hand-built Windows directories, the project's tests. No penetration test, no third-party MCP server, no localised Windows, no POSIX or macOS run. The r2 changes were subsequently reviewed in r3 below. This records evidence; it makes no claim of security.
+
+| Id | Sev | Finding | Status |
+|---|---|---|---|
+| R2-4 | Info | Schema traversal: no way found to change the meaning of a schema or to show uncut prose to the client | No change (DEC-60) |
+| R2-5 | Low (availability) | Draft-07 `dependencies` schemas and `annotations.title` over 4096 characters hid the tool | Fixed (DEC-60); `test/proxy/s08-text.test.ts` fails on the previous code |
+| R2-6 | Low | The ACL test did not exercise deletion on a restricted directory | Fixed (DEC-59); the test fails with `(R,W)` and passes with `(R,W,D)` on a Modify-only directory |
+| R2-7 | Medium-Low (accepted) | Pins do not cover title, annotations, outputSchema; `--require-pins` does not stop changes to them | Accepted with upgrade path (DEC-61); audit and notification are evidence only |
+| R2-8 | Low-Medium (open) | Definition churn writes one durable `tools_replaced` row and one notification per refresh, with no rate limit (a counter in a description is enough) | Open residual (DEC-62) |
+| R2-9 | Medium | Failed registry append kept old registry but still allowed calls | Fixed in DEC-64; the row is never silently skipped |
+| R2-10 | Info | Delete-child on the key directory lets a privileged or Full-control principal remove or replace the key; a short-id collision can let a replacement pass | Corrected and strengthened in DEC-63; legacy and metadata-tamper limits remain |
+| R2-11 | Info | A call already decided and executing when a taint tool is dispatched is not stopped | Inherent, documented (DEC-62) |
+
+
+## Independent final r3 review (2026-12-01)
+Static inspection, targeted Windows tests and the project checks; no penetration test, real MCP server or POSIX/macOS execution.
+
+- **R3-1, Medium, fixed:** different keys sharing a 32-bit key id were accepted, and a read-only supplied key was not checked. Writable stores now record and check the full digest; see DEC-63 for legacy, downgrade and weak-key limitations. `test/store/key-id-review.test.ts` failed on r2 and passes now.
+- **R3-2, Medium, fixed:** after a registry refresh audit failure, the old registry could execute the changed server tool. Calls and listings are withheld during and after failed refreshes until a successful audited refresh (DEC-64); `test/proxy/m2-22b.test.ts` failed on r2 and passes now. Calls already dispatched and unannounced changes remain outside this gate.
+- **R2-8, Low-Medium, open:** definition churn can flood audit and notifications. DEC-65 compares alternatives and recommends a bounded, fail-closed coalescing interval for an owner decision.
+- **Schema and pin coverage:** no additional applicator defect confirmed; long unknown extension data can hide a tool. Existing pins still exclude title, annotations and outputSchema; DEC-65 records a versioned full-pin upgrade path.
+- **Deny, taint and audit:** reviewed snapshot, deny quantification and uncertainty, taint ordering and audit-before-execute; no additional confirmed bypass beyond R3-2. Sink path/URL parity, taint reset and already-dispatched concurrent calls remain deployment limits.
+
+## Round r4 (2026-12-01): independent review of 4d1b581 (key identity) and 77d44f4 (registry freshness)
+Reviewer is not the author of those commits. Static reading, side-by-side runs of the previous and current store code, fixture-server tests. No penetration test, no real third-party MCP server, no localised Windows, no POSIX or macOS run. The r4 changes (589f893 and the commit after it) have not been independently reviewed. This records evidence; it makes no claim of security.
+
+| Id | Sev | Finding | Status |
+|---|---|---|---|
+| R4-1 | Info | Key migration: atomic upgrade, mixed old/new binaries work, no silent key creation, no lockout of an untampered store | No change; two tests added (DEC-66) |
+| R4-2 | Low (residual) | First legacy upgrade trusts a 32-bit id; deleting `key_id_full` downgrades; older binaries ignore the full digest; the digest is an offline oracle for low-entropy supplied keys | Open, stated precisely (DEC-66) |
+| R4-3 | Medium-Low (availability) | After a failed registry refresh a client that only calls tools was refused indefinitely | Fixed (DEC-67); test fails on the previous code |
+| R4-4 | Low (availability) | Calls refused while any refresh was in flight | Fixed (DEC-67): bounded wait; test fails on the previous code |
+| R4-5 | Low | A retry started by a call dropped its list_changed | Fixed (DEC-67); test fails on the previous code |
+| R4-6 | Info | Calls already dispatched, and unannounced server changes, are outside the gate | Documented (DEC-64, DEC-67) |
+| R4-7 | Low-Medium | Definition churn throttle | Implemented as an opt-in, default-off limit (DEC-68); default behaviour still unbounded; owner confirmation of the option pending |

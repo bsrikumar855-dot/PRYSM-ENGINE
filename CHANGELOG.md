@@ -2,6 +2,55 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (production phase, 2026-12-01; DEC-68)
+
+Not published. Not independently reviewed.
+
+- Proxy: new opt-in flag `--min-definition-interval-ms N` limits registry swaps (durable rows and `list_changed`); changes inside the interval are deferred and coalesced, counted in `suppressed`. Off by default; default behaviour unchanged.
+
+## Unreleased (round r4, 2026-12-01; DEC-66, DEC-67)
+
+Not published. Not independently reviewed.
+
+- Proxy: a call that finds the tool registry unresolved now waits (up to `--ready-timeout-ms`) for the refresh in flight, or retries a failed one at most once a second, instead of being refused until a client list request or server notification; a retry started by a call also sends `notifications/tools/list_changed` when the listing changed.
+- Docs: key identity migration reviewed with the previous and current store code side by side, residuals restated (DEC-66).
+- Tests: legacy-store refusal leaves identity rows untouched, tampered full key id, call-only recovery, waiting call, fixture option `--list-delay`.
+
+## Unreleased (independent r3 review, 2026-12-01; DEC-63 to DEC-65)
+
+- Writable stores add and check a full key digest; supplied keys are checked on read-only opens. Existing short-only stores upgrade on the first successful writable open, with the legacy and metadata-downgrade limitations in DEC-63.
+- A pending or failed registry refresh now blocks new tool calls and listings until a successful audited refresh, preventing use of stale registry permissions after an announced change.
+- Definition churn remains open; DEC-65 records options and a recommendation.
+
+## Unreleased (round r2, 2026-12-01; DEC-59 to DEC-62)
+
+Not published; reviewed in r3.
+
+- Proxy: draft-07 `dependencies` schemas keep their capped descriptions and `annotations.title` is shortened instead of hiding the tool.
+- Docs: pins still cover only name, description and inputSchema (accepted, DEC-61); definition churn writes a durable row and a notification per refresh without a rate limit (open residual, DEC-62); precise key-directory and taint limits (DEC-59, DEC-62).
+- Tests: key removal on a Modify-only directory, pinned-tool metadata change, failed registry append on a metadata-only change.
+
+## Unreleased (independent r1 review, 2026-12-01; DEC-58)
+
+- Registry change audits and list-change notifications now cover title, annotations and outputSchema as well as the existing fields. Policy pins remain unchanged and do not protect those three fields.
+- Schema property names such as `default` and `enum` no longer hide a tool solely because their schema description is long. Unknown schema keyword subtrees and annotations are treated as data, so long strings there hide the tool rather than being changed.
+- Draft-07 tuple `items` schemas keep their capped descriptions instead of hiding the tool.
+- Clarified SQLite sidecar content, session-taint and key-directory protection limits.
+
+## Unreleased (round r1, 2026-12-01): open hardening items (DEC-56, DEC-57)
+
+Not published. These changes have not been independently reviewed.
+
+### Behaviour changes
+
+- **Proxy audit:** a changed definition (description or input schema) of an exposed tool under the same name now writes a `tools_replaced` row; rows carry a new `defs_hash` field (M2-22b).
+- **Proxy listing:** an over-long string under `enum`, `const`, `default`, `example` or `examples` hides the tool instead of being shortened.
+- **Key file on Windows:** the owner entry is `(R,W,D)` instead of `(R,W)`, so the owner can delete its key; a failed `whoami` lookup is no longer remembered for the process.
+
+### Docs
+
+- M2-05, M3-11 and M4-02 accepted with reasons; M3-12 and M3-13 closed as already fixed (DEC-57).
+
 ## 0.1.1 (2026-11-20): fixes from the second independent re-review (DEC-55)
 
 Not published to npm. These fixes have not been re-reviewed independently.

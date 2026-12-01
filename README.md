@@ -2,7 +2,7 @@
 
 **PRYSM** is a deterministic, runtime policy gate for AI agent tool calls. It sits between an agent and its tools, decides allow/deny from a versioned policy (never from prompt text), and records a privacy-aware, hash-chained audit trail.
 
-> **Status: MVP delivered (M0–M6); production hardening in progress, not released.** The open findings from the final review were fixed or mitigated (DEC-43 to DEC-49), then independently re-reviewed twice; DEC-50 to DEC-55 fix what those two re-reviews found, and the last round of fixes is not yet re-reviewed. CI runs on Ubuntu, Windows and macOS. Changes are listed in `CHANGELOG.md`. Measured results, with their limits, are in `docs/auto-builder/BENCHMARK.md`; the headline numbers are *regression pins on a corpus whose labels were revised after the spec settled* and a benign set with 16 of 306 known false positives, not detection rates against real attackers. Two of four latency hypotheses were missed (decision p99 with 8 KiB strings; guard permit-path p99 above 10 ms with synchronous durable audit). See `docs/auto-builder/TASKS.md` for the roadmap and evidence table.
+> **Status: MVP delivered (M0–M6); production hardening in progress, not released.** The open findings from the final review were fixed or mitigated (DEC-43 to DEC-49), then independently re-reviewed twice; DEC-50 to DEC-55 fix what those two re-reviews found, and the round r1 fixes were independently reviewed (DEC-58); round r2 re-reviewed DEC-58 (DEC-59 to DEC-62); the independent r3 review produced DEC-63 to DEC-65, whose changes have not yet been independently reviewed. CI runs on Ubuntu, Windows and macOS. Changes are listed in `CHANGELOG.md`. Measured results, with their limits, are in `docs/auto-builder/BENCHMARK.md`; the headline numbers are *regression pins on a corpus whose labels were revised after the spec settled* and a benign set with 16 of 306 known false positives, not detection rates against real attackers. Two of four latency hypotheses were missed (decision p99 with 8 KiB strings; guard permit-path p99 above 10 ms with synchronous durable audit). See `docs/auto-builder/TASKS.md` for the roadmap and evidence table.
 
 ## What it does (and does not)
 
@@ -19,7 +19,7 @@ Node.js 24 or newer. No runtime dependencies. Development dependencies: TypeScri
 
 ```bash
 npm install --ignore-scripts
-npm test            # full suite (539 tests, 2 skipped; about 40-60 s on the benchmark machine)
+npm test            # full suite (622 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
 npm run typecheck
 npm run corpus      # labelled adversarial policy corpus (563 cases: 435 decision, 128 policy-load)
 npm run eval        # accuracy runner incl. 326-case benign set (prints known false positives)
@@ -67,16 +67,16 @@ node src/proxy/bin.ts --policy policy.json --db /secure/audit.db --key-path /sec
   --taint-tools search_docs --scopes sales -- node path/to/mcp-server.js
 ```
 
-Key flags: `--taint-tools` (retrieval tools whose use taints the session), `--list-mode hide|show`, `--require-pins` (recommended in production), `--forward-instructions` (server `instructions` are dropped by default), `--tool-timeout-ms`, `--max-server-line-bytes`, `--allow-methods`, `--allow-server-requests`, `--allow-server-notifications` (forwarded traffic in either direction is audited and taints the session; `--no-taint-forwarded` turns the taint off; server error text is never forwarded), `--policy-sha256`. Full specification: `docs/auto-builder/PROXY-SPEC.md` (§9 to §13 are current). Exit codes: `0` clean shutdown (including a client that closes stdin first, even if the server dies at the same moment), `1` server exit/crash while the client is still connected, `2` bad flags/policy/store configuration, `3` server could not be started, `70` fatal error.
+Key flags: `--taint-tools` (retrieval tools whose use taints the session), `--list-mode hide|show`, `--require-pins` (recommended in production), `--forward-instructions` (server `instructions` are dropped by default), `--tool-timeout-ms`, `--min-definition-interval-ms` (opt-in limit on tool-registry swaps), `--max-server-line-bytes`, `--allow-methods`, `--allow-server-requests`, `--allow-server-notifications` (forwarded traffic in either direction is audited and taints the session; `--no-taint-forwarded` turns the taint off; server error text is never forwarded), `--policy-sha256`. Full specification: `docs/auto-builder/PROXY-SPEC.md` (§9 to §13 are current). Exit codes: `0` clean shutdown (including a client that closes stdin first, even if the server dies at the same moment), `1` server exit/crash while the client is still connected, `2` bad flags/policy/store configuration, `3` server could not be started, `70` fatal error.
 
 ### Deployment duties (the proxy is only enforcing if you do these)
 
 - Make the proxy the **only** path from the agent host to the tool server. An agent host that can launch the tool server itself bypasses PRYSM.
 - Keep the policy file, audit database and key file **where the agent host and the tool server cannot read or write them** (different OS account or sandbox). The server child runs as the same OS user as the proxy and is outside the protection scope for those files.
-- The proxy refuses to start if the key file is readable by others (exit 2, `key_unprotected`); `--allow-unprotected-key` overrides this and is not recommended.
-- Put `--key-path` outside the database directory. With the key beside the database, anyone who can read the database can brute-force low-entropy keyed digests; `verify()` warns `key_colocated`.
+- The proxy refuses to start if the key file is judged unprotected (exit 2, `key_unprotected`); `--allow-unprotected-key` overrides this and is not recommended.
+- Use a high-entropy random key and put `--key-path` outside the database directory. With the key beside the database, anyone who can read the database can brute-force low-entropy keyed digests; `verify()` warns `key_colocated`.
 - Store an **anchor** (`store.anchor()`; the proxy also prints one on shutdown) somewhere an attacker with database access cannot rewrite, and verify with it.
-- Pass `--policy-sha256` so a swapped policy file is refused at startup.
+- Pass `--policy-sha256` so a swapped policy file is refused at startup. Tool schema pins cover name, description and inputSchema only; title, annotations, outputSchema and server runtime behaviour remain unpinned.
 
 ### Windows notes
 

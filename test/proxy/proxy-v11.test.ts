@@ -132,28 +132,31 @@ test('W6 not ready: tools/call waits readyTimeoutMs then is blocked unavailable;
   await finish(l2);
 });
 
-test('W7 registry failures: initial failure => empty, retried on a later tools/list; refresh failure keeps the last good registry', async () => {
+test('W7 registry failures: calls and listings are withheld until refresh succeeds', async () => {
   const env = makeEnv();
   const l = startLib({ env, serverExtra: ['--fail-list', '1'] });
-  await l.client.request('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } });
-  l.client.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  assert.deepEqual(((await l.client.request('tools/list'))['result'] as Json)['tools'], []);
-  assert.match(toolText(await l.client.call('echo', { text: 'x' })), /unknown_tool/);
-  assert.equal(callCount(env, 'echo'), 0);
-  assert.match(l.stderrText(), /"prysm":"proxy_registry_refresh_failed","reason":"list_failed"/);
-  await sleep(1100);
-  assert.ok(names(((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[]).includes('echo'));
-  assert.equal(toolText(await l.client.call('echo', { text: 'ok' })), 'echo:ok');
-  await finish(l);
+  try {
+    await l.client.request('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } });
+    l.client.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.ok((await l.client.request('tools/list'))['error']);
+    assert.match(toolText(await l.client.call('echo', { text: 'x' })), /unavailable/);
+    assert.equal(callCount(env, 'echo'), 0);
+    assert.match(l.stderrText(), /"prysm":"proxy_registry_refresh_failed","reason":"list_failed"/);
+    await sleep(1100);
+    assert.ok(names(((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[]).includes('echo'));
+    assert.equal(toolText(await l.client.call('echo', { text: 'ok' })), 'echo:ok');
+  } finally { await finish(l); }
 
   const env2 = makeEnv();
   const control = join(env2.dir, 'control.json');
   const l2 = startLib({ env: env2, serverExtra: ['--fail-list', '2', '--control', control] });
-  await l2.client.handshake();
-  writeFileSync(control, JSON.stringify({ remove: ['echo'] }));
-  await waitFor(() => /list_failed/.test(l2.stderrText()));
-  assert.equal(toolText(await l2.client.call('echo', { text: 'still' })), 'echo:still'); // last good kept
-  await finish(l2);
+  try {
+    await l2.client.handshake();
+    writeFileSync(control, JSON.stringify({ remove: ['echo'] }));
+    await waitFor(() => /list_failed/.test(l2.stderrText()));
+    assert.match(toolText(await l2.client.call('echo', { text: 'blocked' })), /unavailable/);
+    assert.equal(callCount(env2, 'echo'), 0);
+  } finally { await finish(l2); }
 });
 
 test('W9 server -> client traffic is classified: spoofed responses/requests/notifications are dropped or refused', async () => {

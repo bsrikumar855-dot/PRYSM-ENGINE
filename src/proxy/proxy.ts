@@ -64,35 +64,40 @@ function capText(s: string, max: number): string {
 const MAX_SCHEMA_KEY = 256;
 /** Keys whose string value is prose and may be shortened; any other over-long string changes meaning if cut. */
 const PROSE_KEYS = new Set(['description', 'title']);
+// `dependencies` (draft-07) maps a property name to a schema or to an array of names; array values stay data below
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']);
+const SCHEMA_ARRAYS = new Set(['allOf', 'anyOf', 'oneOf', 'prefixItems']);
+const SCHEMA_SINGLE = new Set(['additionalProperties', 'unevaluatedProperties', 'propertyNames', 'items', 'additionalItems', 'contains', 'unevaluatedItems', 'not', 'if', 'then', 'else', 'contentSchema']);
 
 /**
- * S-08 / F10: caps text nested in a server-supplied schema or annotations object. Only `description` and `title`
- * strings are shortened (counted in `n`); any other string over the cap (a `pattern`, `enum` or `const` value, whose
- * meaning a cut would change), any key over MAX_SCHEMA_KEY characters, or nesting deeper than 64 throws, and the tool
- * is then not listed (second review F and N5).
+ * Shorten prose only at recognized schema nodes. Unknown subtrees and annotations are data: shortening a string
+ * there could alter its meaning. Long data strings, long keys and excessive nesting make the tool unlisted.
  */
-function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null): unknown {
+function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null, kind: 'schema' | 'map' | 'array' | 'data' = 'schema'): unknown {
   if (depth > 64) throw new RangeError('too deep');
   if (typeof v === 'string') {
     if (v.length <= MAX_TEXT_FIELD) return v;
-    if (key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
+    if (kind !== 'schema' || key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
     n.n++;
     return capText(v, MAX_TEXT_FIELD);
   }
-  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null));
+  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null, kind === 'array' ? 'schema' : 'data'));
   if (typeof v === 'object' && v !== null) {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
       if (k.length > MAX_SCHEMA_KEY) throw new RangeError('long key');
-      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, k), enumerable: true, writable: true, configurable: true });
+      const child = kind === 'map' ? 'schema' : kind !== 'schema' ? 'data' :
+        PROSE_KEYS.has(k) && typeof x === 'string' ? 'schema' : SCHEMA_MAPS.has(k) ? 'map' : SCHEMA_ARRAYS.has(k) || (k === 'items' && Array.isArray(x)) ? 'array' :
+        SCHEMA_SINGLE.has(k) ? 'schema' : 'data';
+      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, kind === 'map' ? null : k, child), enumerable: true, writable: true, configurable: true });
     }
     return out;
   }
   return v;
 }
-function capSchema(v: unknown, n: { n: number }): unknown | null {
+function capSchema(v: unknown, n: { n: number }, schema = true): unknown | null {
   try {
-    const c = capDeep(v, n);
+    const c = capDeep(v, n, 0, null, schema ? 'schema' : 'data');
     return JSON.stringify(c).length <= MAX_SCHEMA_CHARS ? c : null;
   } catch {
     return null;
@@ -155,6 +160,13 @@ export interface ProxyOptions {
   killGraceMs?: number;
   /** Output buffer full (no drain) for longer than this => shutdown, exit 1 (default 30000). */
   clientStallMs?: number;
+  /**
+   * DEC-68: minimum time between two registry swaps (each is one durable `tools_replaced` row and one `list_changed`).
+   * 0 (default) = no limit. A change that arrives sooner is deferred, not dropped: calls and listings are withheld
+   * until one coalesced swap with the newest definitions runs; the number of deferred refreshes is counted in the
+   * next row (`suppressed`) and on the sink (`proxy_registry_refresh_deferred`).
+   */
+  minDefinitionIntervalMs?: number;
   storeWrap?: (s: Store) => Store;
 }
 
@@ -279,6 +291,8 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   const killGraceMs = opts.killGraceMs ?? 2000;
   const maxServerLine = opts.maxServerLineBytes ?? MAX_SERVER_LINE;
   if (!Number.isInteger(maxServerLine) || maxServerLine < 1024 || maxServerLine > MAX_SERVER_LINE_LIMIT) cfg('bad_option');
+  const minDefinitionIntervalMs = opts.minDefinitionIntervalMs ?? 0;
+  if (!Number.isInteger(minDefinitionIntervalMs) || minDefinitionIntervalMs < 0 || minDefinitionIntervalMs > 3_600_000) cfg('bad_option');
   const clientStallMs = opts.clientStallMs ?? 30_000;
   if (!Number.isInteger(clientStallMs) || clientStallMs <= 0) cfg('bad_option');
   const forwardTimeoutMs = opts.forwardTimeoutMs ?? 30_000;
@@ -535,7 +549,18 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   let schemaChanged = new Set<string>();
   let lastListKey: string | null = null;
   let lastRegKey: string | null = null;
+  let lastSwapAt: number | null = null; // DEC-68
+  let suppressed = 0; // refreshes deferred since the last swap (DEC-68)
+  let deferTimer: ReturnType<typeof setTimeout> | null = null;
+  let deferDone: Promise<void> | null = null; // resolves when the trailing refresh of a deferral has finished or was cancelled
+  let deferResolve: (() => void) | null = null;
+  function clearDefer(): void {
+    if (deferTimer !== null) { clearTimeout(deferTimer); deferTimer = null; }
+    if (deferResolve !== null) { const r = deferResolve; deferResolve = null; deferDone = null; r(); }
+  }
   let goodOnce = false;
+  // A server may change behaviour as soon as it announces a list change. Do not call it with a stale registry.
+  let registryFresh = false;
   let lastTry = 0;
   let readyDone = false;
   let refreshing: Promise<void> | null = null;
@@ -650,6 +675,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     const nextChanged = new Set<string>();
     const reg = Object.create(null) as Record<string, ToolEntry>;
     const keyParts: string[] = [];
+    const exposedDefs: string[] = []; // full whitelisted definitions of exposed tools (separate from legacy pins)
     const counts = new Map<string, number>();
     for (const t of tools) {
       const nm = t['name'];
@@ -668,18 +694,27 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       } catch { ign.bad_name++; continue; }
       const def: Msg = {};
       for (const f of LIST_FIELDS) if (Object.hasOwn(t, f)) def[f] = t[f];
+      let listedHash: string;
+      try { listedHash = createHash('sha256').update(jcs(def), 'utf8').digest('hex'); }
+      catch { ign.bad_name++; continue; }
       // S-08: descriptions are model-visible text from the server; cap them (pins still cover the original text)
       for (const f of ['title', 'description']) {
         const v = def[f];
         if (typeof v === 'string' && v.length > MAX_TEXT_FIELD) { def[f] = capText(v, MAX_TEXT_FIELD); capped++; }
         else if (v !== undefined && typeof v !== 'string') { delete def[f]; capped++; }
       }
-      // F10: text nested in schemas and annotations is capped too; a tool whose schema is still too large is not listed
+      // F10: cap schema prose; refuse long data or oversized schemas and annotations.
       let oversize = false;
       for (const f of ['inputSchema', 'outputSchema', 'annotations']) {
         if (def[f] === undefined) continue;
         const n = { n: 0 };
-        const c = capSchema(def[f], n);
+        // MCP annotations.title is prose; every other annotation value is data
+        const ann = def[f];
+        if (f === 'annotations' && isPlain(ann) && typeof ann['title'] === 'string' && ann['title'].length > MAX_TEXT_FIELD) {
+          def[f] = { ...ann, title: capText(ann['title'], MAX_TEXT_FIELD) };
+          n.n++;
+        }
+        const c = capSchema(def[f], n, f !== 'annotations');
         if (c === null) { oversize = true; break; }
         def[f] = c;
         capped += n.n;
@@ -690,26 +725,52 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         if (pin === undefined && requirePins) { ign.no_pin++; continue; }
         if (pin !== undefined && pin !== hash) { nextChanged.add(nm); ign.schema_changed++; continue; }
         nextExposed.add(nm);
+        exposedDefs.push(nm + ':' + listedHash);
         Object.defineProperty(reg, nm, {
           value: { fn: makeFn(nm), taintsSession: false }, enumerable: true, writable: true, configurable: true,
         });
         nextListed.push(def);
-        keyParts.push(nm + ':' + hash);
+        keyParts.push(nm + ':' + listedHash);
       } else if (listMode === 'show') {
         nextListed.push(def);
-        keyParts.push(nm + ':' + hash);
+        keyParts.push(nm + ':' + listedHash);
       } else {
         ign.not_in_policy++;
       }
     }
     // the audited guard swap comes first: if it fails the whole refresh fails and the last good state stays
-    const regKey = JSON.stringify([...nextExposed].sort());
+    // Audit every whitelisted definition field, including fields outside the legacy schema pin.
+    exposedDefs.sort();
+    const regKey = JSON.stringify(exposedDefs);
+    const defsHash = createHash('sha256').update(regKey, 'utf8').digest('hex');
     if (regKey !== lastRegKey) {
+      if (minDefinitionIntervalMs > 0 && lastSwapAt !== null && Date.now() - lastSwapAt < minDefinitionIntervalMs) {
+        // DEC-68: too soon after the previous swap. Nothing is swapped or listed (calls stay withheld by the freshness
+        // gate); one trailing refresh runs when the interval is over and picks up the newest definitions.
+        suppressed++;
+        const wait = lastSwapAt + minDefinitionIntervalMs - Date.now();
+        proxyLine('proxy_registry_refresh_deferred', { wait_ms: Math.max(0, wait), suppressed });
+        if (deferTimer === null && !shuttingDown) {
+          if (deferResolve !== null) deferResolve(); // a waiter of the previous deferral is released, it re-checks the gate
+          deferDone = new Promise<void>((resolve) => { deferResolve = resolve; });
+          deferTimer = setTimeout(() => {
+            deferTimer = null;
+            if (shuttingDown) { clearDefer(); return; }
+            void refreshTools()
+              .then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); })
+              .finally(() => { if (deferTimer === null) clearDefer(); });
+          }, Math.max(1, wait));
+          deferTimer.unref();
+        }
+        return false;
+      }
       try {
         const hidden: Record<string, number> = {};
         for (const [k, v] of Object.entries(ign)) if (v > 0) hidden[k] = v;
-        admin.setTools(reg, { exposed_n: nextExposed.size, hidden });
+        admin.setTools(reg, { exposed_n: nextExposed.size, hidden, defs_hash: defsHash, ...(suppressed > 0 ? { suppressed } : {}) });
         lastRegKey = regKey;
+        lastSwapAt = Date.now();
+        suppressed = 0;
       } catch {
         proxyLine('proxy_registry_refresh_failed', { reason: 'set_tools_failed' });
         return false;
@@ -721,6 +782,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     exposedPolicy = nextExposed;
     schemaChanged = nextChanged;
     goodOnce = true;
+    registryFresh = !refreshAgain;
     keyParts.sort();
     const key = JSON.stringify(keyParts);
     const changed = lastListKey !== null && key !== lastListKey;
@@ -729,6 +791,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   }
 
   function refreshTools(): Promise<boolean> {
+    registryFresh = false;
     if (refreshing !== null) {
       refreshAgain = true; // coalesced: at most one running + one queued
       return refreshing.then(() => false);
@@ -744,6 +807,39 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     })();
     refreshing = run.then(() => undefined).finally(() => { refreshing = null; });
     return run;
+  }
+
+  /**
+   * Round 4: the freshness gate (DEC-64) must not turn one transient failure into a permanent outage for a client
+   * that only calls tools. A caller that finds the registry unresolved waits (bounded by readyTimeoutMs) for the
+   * refresh in flight, or starts one when none ran in the last second. It proceeds only if that refresh succeeded and
+   * its changed definitions were audited; otherwise the call is refused as before.
+   */
+  async function ensureFresh(notify: boolean): Promise<boolean> {
+    // one deadline for the whole wait; the state is re-read after every wait, because a refresh can end in a deferral
+    // (DEC-68), a deferral can be followed by another one, and a failed refresh can be retried (at most once a second)
+    const deadline = Date.now() + readyTimeoutMs;
+    for (;;) {
+      if (registryFresh) return true;
+      if (shuttingDown) return false;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      let waitOn: Promise<void> | null = refreshing ?? deferDone;
+      if (waitOn === null) {
+        if (!readyDone || Date.now() - lastTry < 1000) return false;
+        // a retry started here is the only party that sees the change, so it also tells the client (as the notification path does)
+        if (notify) void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
+        else void refreshTools();
+        waitOn = refreshing;
+        if (waitOn === null) return registryFresh;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([waitOn, new Promise<void>((resolve) => { timer = setTimeout(resolve, remaining); })]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }
   }
 
   // ---------------------------------------------------------------- client side
@@ -763,6 +859,10 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       }
       const ready = await waitReady();
       if (!ready) {
+        respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
+        return;
+      }
+      if (!(await ensureFresh(true))) {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
@@ -875,8 +975,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function handleToolsList(id: string | number): Promise<void> {
     try {
-      if (!goodOnce && Date.now() - lastTry >= 1000 && readyDone && !shuttingDown) await refreshTools();
-      const ok = await waitReady();
+      const ok = (await waitReady()) && (await ensureFresh(false));
       if (!ok) respondError(id, -32603, 'tools not ready');
       else respond(id, { tools: listed });
     } finally {
@@ -1132,7 +1231,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     serverDead = true;
     resolveGone();
     if (shuttingDown) { failAllPending(new ServerExitError('server_exit')); return; } // client EOF path: do not wait out forwards to a dead server
-    shuttingDown = true;
+    shuttingDown = true; clearDefer();
     proxyLine('proxy_server_exit', { code, ...(signal !== null ? { signal } : {}) });
     failAllPending(new ServerExitError('server_exit'));
     markReady();
@@ -1151,7 +1250,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       serverDead = true;
       resolveGone();
       if (shuttingDown) return;
-      shuttingDown = true;
+      shuttingDown = true; clearDefer();
       proxyLine('proxy_server_exit', { code: null, reason: 'spawn_failed' });
       failAllPending(new ServerExitError('server_exit'));
       markReady();
@@ -1169,7 +1268,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function onClientEnd(code: number): Promise<void> {
     if (shuttingDown) return;
-    shuttingDown = true;
+    shuttingDown = true; clearDefer();
     muteOutput = true;
     for (const e of inflight.values()) e.ctl.abort();
     markReady();
@@ -1206,7 +1305,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     stop: () => onClientEnd(0),
     fatal: (): void => {
       proxyLine('proxy_fatal');
-      shuttingDown = true;
+      shuttingDown = true; clearDefer();
       muteOutput = true;
       killChild();
     },

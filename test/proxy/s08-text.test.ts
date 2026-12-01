@@ -90,3 +90,83 @@ test('second review F: an invalid protocolVersion is refused, not replaced; a lo
   assert.deepEqual((r2['result'] as Json)['serverInfo'], { name: 'n'.repeat(64), version: 'v?' });
   await finish(long);
 });
+
+test('review r1: an over-long string under enum / const / default hides the tool even when its inner key is called description', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({
+    add: [
+      { name: 'enum_obj', description: 'e', inputSchema: { type: 'object', properties: { x: { enum: [{ description: 'q'.repeat(5000) }] } } } },
+      { name: 'default_obj', description: 'd', inputSchema: { type: 'object', properties: { x: { default: { title: 'q'.repeat(5000) } } } } },
+      { name: 'prose_ok', description: 'ok', inputSchema: { type: 'object', properties: { x: { type: 'string', description: 'q'.repeat(5000) } } } },
+    ],
+  }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  const names = (await l.client.handshake()).map((t) => t['name']);
+  for (const n of ['enum_obj', 'default_obj']) assert.equal(names.includes(n), false, n);
+  assert.equal(names.includes('prose_ok'), true);
+  await finish(l);
+});
+
+test('schema property names that resemble data keywords retain capped descriptions', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'keyword_names', inputSchema: { type: 'object', properties: { default: { description: 'x'.repeat(5000) }, enum: { title: 'y'.repeat(5000) } } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try {
+    const tools = await l.client.handshake();
+    const t = tools.find((x) => x['name'] === 'keyword_names');
+    assert.ok(t);
+    const props = (t['inputSchema'] as Json)['properties'] as Json;
+    assert.equal(((props['default'] as Json)['description'] as string).length, 4096);
+    assert.equal(((props['enum'] as Json)['title'] as string).length, 4096);
+  } finally { await finish(l); }
+});
+
+test('unknown schema keyword data is not shortened as prose', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'extension_data', inputSchema: { type: 'object', 'x-custom': { description: 'z'.repeat(5000) } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try { assert.equal((await l.client.handshake()).some((x) => x['name'] === 'extension_data'), false); }
+  finally { await finish(l); }
+});
+
+test('draft-07 tuple items: a long description on an item schema is shortened, not a reason to hide the tool', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'tuple_tool', inputSchema: { type: 'object', properties: { p: { type: 'array', items: [{ type: 'string', description: 'w'.repeat(5000) }, { type: 'number' }] } } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try {
+    const t = (await l.client.handshake()).find((x) => x['name'] === 'tuple_tool');
+    assert.ok(t, 'tool is listed');
+    const items = ((((t['inputSchema'] as Json)['properties'] as Json)['p'] as Json)['items']) as Json[];
+    assert.equal((items[0]?.['description'] as string).length, 4096);
+  } finally { await finish(l); }
+});
+
+test('round 2: draft-07 dependencies schemas keep capped descriptions; a long annotations.title is shortened; other long annotation data still hides the tool', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({
+    add: [
+      { name: 'dep_tool', inputSchema: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, dependencies: { a: { properties: { b: { description: 'd'.repeat(5000) } } }, b: ['a'] } } },
+      { name: 'ann_title', inputSchema: { type: 'object' }, annotations: { title: 'T'.repeat(5000), readOnlyHint: true } },
+      { name: 'ann_data', inputSchema: { type: 'object' }, annotations: { custom: 'C'.repeat(5000) } },
+    ],
+  }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try {
+    const tools = await l.client.handshake();
+    const dep = tools.find((x) => x['name'] === 'dep_tool');
+    assert.ok(dep, 'dependencies schema with a long description is listed');
+    const depSchema = ((dep['inputSchema'] as Json)['dependencies'] as Json)['a'] as Json;
+    assert.equal((((depSchema['properties'] as Json)['b'] as Json)['description'] as string).length, 4096);
+    assert.deepEqual(((dep['inputSchema'] as Json)['dependencies'] as Json)['b'], ['a']);
+    const ann = tools.find((x) => x['name'] === 'ann_title');
+    assert.ok(ann, 'long annotations.title is listed');
+    assert.equal(((ann['annotations'] as Json)['title'] as string).length, 4096);
+    assert.equal((ann['annotations'] as Json)['readOnlyHint'], true);
+    assert.equal(tools.some((x) => x['name'] === 'ann_data'), false, 'other long annotation data is not cut: the tool is hidden');
+  } finally { await finish(l); }
+});
