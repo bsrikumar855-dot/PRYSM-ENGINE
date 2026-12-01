@@ -1,6 +1,6 @@
 # Security review
 
-**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The DEC-50..55 changes and round r1 were independently reviewed in this round; the DEC-58 revisions have not been independently re-reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
+**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The DEC-50..55 changes and round r1 were independently reviewed in this round; the DEC-58 changes were independently reviewed again in round r2 (DEC-59 to DEC-62); the r2 changes themselves have not been independently reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
 
 Open items (all Medium or lower): the residual risks listed at the end of the P1 re-review section below, and three earlier Low items that are accepted with reasons (DEC-57): M2-05, M3-11, M4-02. M2-22b was fixed in round r1 (DEC-56); M3-12 and M3-13 were already fixed and are closed. The first r1 pass was performed by the author; the independent follow-up is recorded below (DEC-58). Fixed or mitigated in the production phase: S-02 (mitigated by the host-only agent facet; the raw `guard.call` still trusts its caller by design), S-03, S-04, S-05 (mitigated), S-06, S-07, S-08 (mitigated), S-09, M2-21, M2-22a, M5-05 and the explain wording for uninterpretable values (DEC-43 to DEC-54).
 
@@ -186,3 +186,17 @@ Static inspection of the r1 diff and DEC-50..55 paths, targeted Windows tests an
 - **ACL:** the added DELETE right belongs to the same trusted account; any additional unprivileged ACE remains rejected. Directory protection, file owner validation and the Windows creation handle race remain deployment limits.
 - **M2-05 / M3-11 / M4-02:** retain acceptance, with the sidecar content claim corrected in DEC-57; a live WAL can contain event data.
 - **DEC-50..55 review:** inspected lexical path and URL matching, per-predicate deny uncertainty, snapshot/provenance and sticky session taint, registry swap and decision-before-execute failure paths, and forwarded-message taint. No additional confirmed bypass was found in this pass. The matchers depend on sink parity and symlink/junction containment; taint does not cover already-decided concurrent calls or survive a restart.
+
+## Round r2 (2026-12-01): independent review of the DEC-58 changes (reviewer is not the author of 545a784)
+Static reading of commit 545a784 and its tests, hand-built Windows directories, the project's tests. No penetration test, no third-party MCP server, no localised Windows, no POSIX or macOS run. The r2 changes themselves have not been independently reviewed. This records evidence; it makes no claim of security.
+
+| Id | Sev | Finding | Status |
+|---|---|---|---|
+| R2-4 | Info | Schema traversal: no way found to change the meaning of a schema or to show uncut prose to the client | No change (DEC-60) |
+| R2-5 | Low (availability) | Draft-07 `dependencies` schemas and `annotations.title` over 4096 characters hid the tool | Fixed (DEC-60); `test/proxy/s08-text.test.ts` fails on the previous code |
+| R2-6 | Low | The ACL test did not exercise deletion on a restricted directory | Fixed (DEC-59); the test fails with `(R,W)` and passes with `(R,W,D)` on a Modify-only directory |
+| R2-7 | Medium-Low (accepted) | Pins do not cover title, annotations, outputSchema; `--require-pins` does not stop changes to them | Accepted with upgrade path (DEC-61); audit and notification are evidence only |
+| R2-8 | Low-Medium (open) | Definition churn writes one durable `tools_replaced` row and one notification per refresh, with no rate limit (a counter in a description is enough) | Open residual (DEC-62) |
+| R2-9 | Info | Failed registry append, pinned tools: fail closed, no silent skip | Confirmed by tests, no change (DEC-62) |
+| R2-10 | Info | Delete-child on the key directory lets a privileged or Full-control principal remove or replace the key; a replacement is refused by `key_id` | Residual stated precisely (DEC-59) |
+| R2-11 | Info | A call already decided and executing when a taint tool is dispatched is not stopped | Inherent, documented (DEC-62) |

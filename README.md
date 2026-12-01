@@ -2,7 +2,7 @@
 
 **PRYSM** is a deterministic, runtime policy gate for AI agent tool calls. It sits between an agent and its tools, decides allow/deny from a versioned policy (never from prompt text), and records a privacy-aware, hash-chained audit trail.
 
-> **Status: MVP delivered (M0–M6); production hardening in progress, not released.** The open findings from the final review were fixed or mitigated (DEC-43 to DEC-49), then independently re-reviewed twice; DEC-50 to DEC-55 fix what those two re-reviews found, and the round r1 fixes were independently reviewed (DEC-58); the latest revisions have not been independently re-reviewed. CI runs on Ubuntu, Windows and macOS. Changes are listed in `CHANGELOG.md`. Measured results, with their limits, are in `docs/auto-builder/BENCHMARK.md`; the headline numbers are *regression pins on a corpus whose labels were revised after the spec settled* and a benign set with 16 of 306 known false positives, not detection rates against real attackers. Two of four latency hypotheses were missed (decision p99 with 8 KiB strings; guard permit-path p99 above 10 ms with synchronous durable audit). See `docs/auto-builder/TASKS.md` for the roadmap and evidence table.
+> **Status: MVP delivered (M0–M6); production hardening in progress, not released.** The open findings from the final review were fixed or mitigated (DEC-43 to DEC-49), then independently re-reviewed twice; DEC-50 to DEC-55 fix what those two re-reviews found, and the round r1 fixes were independently reviewed (DEC-58); round r2 re-reviewed the DEC-58 changes (DEC-59 to DEC-62) and its own changes are not yet independently reviewed. CI runs on Ubuntu, Windows and macOS. Changes are listed in `CHANGELOG.md`. Measured results, with their limits, are in `docs/auto-builder/BENCHMARK.md`; the headline numbers are *regression pins on a corpus whose labels were revised after the spec settled* and a benign set with 16 of 306 known false positives, not detection rates against real attackers. Two of four latency hypotheses were missed (decision p99 with 8 KiB strings; guard permit-path p99 above 10 ms with synchronous durable audit). See `docs/auto-builder/TASKS.md` for the roadmap and evidence table.
 
 ## What it does (and does not)
 
@@ -19,7 +19,7 @@ Node.js 24 or newer. No runtime dependencies. Development dependencies: TypeScri
 
 ```bash
 npm install --ignore-scripts
-npm test            # full suite (603 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
+npm test            # full suite (607 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
 npm run typecheck
 npm run corpus      # labelled adversarial policy corpus (563 cases: 435 decision, 128 policy-load)
 npm run eval        # accuracy runner incl. 326-case benign set (prints known false positives)

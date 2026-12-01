@@ -2,6 +2,14 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (round r2, 2026-12-01; DEC-59 to DEC-62)
+
+Not published. Not independently reviewed.
+
+- Proxy: draft-07 `dependencies` schemas keep their capped descriptions and `annotations.title` is shortened instead of hiding the tool.
+- Docs: pins still cover only name, description and inputSchema (accepted, DEC-61); definition churn writes a durable row and a notification per refresh without a rate limit (open residual, DEC-62); precise key-directory and taint limits (DEC-59, DEC-62).
+- Tests: key removal on a Modify-only directory, pinned-tool metadata change, failed registry append on a metadata-only change.
+
 ## Unreleased (independent r1 review, 2026-12-01; DEC-58)
 
 - Registry change audits and list-change notifications now cover title, annotations and outputSchema as well as the existing fields. Policy pins remain unchanged and do not protect those three fields.
