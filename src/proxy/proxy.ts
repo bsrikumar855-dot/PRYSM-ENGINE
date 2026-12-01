@@ -64,7 +64,8 @@ function capText(s: string, max: number): string {
 const MAX_SCHEMA_KEY = 256;
 /** Keys whose string value is prose and may be shortened; any other over-long string changes meaning if cut. */
 const PROSE_KEYS = new Set(['description', 'title']);
-const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+// `dependencies` (draft-07) maps a property name to a schema or to an array of names; array values stay data below
+const SCHEMA_MAPS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']);
 const SCHEMA_ARRAYS = new Set(['allOf', 'anyOf', 'oneOf', 'prefixItems']);
 const SCHEMA_SINGLE = new Set(['additionalProperties', 'unevaluatedProperties', 'propertyNames', 'items', 'additionalItems', 'contains', 'unevaluatedItems', 'not', 'if', 'then', 'else', 'contentSchema']);
 
@@ -687,6 +688,12 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       for (const f of ['inputSchema', 'outputSchema', 'annotations']) {
         if (def[f] === undefined) continue;
         const n = { n: 0 };
+        // MCP annotations.title is prose; every other annotation value is data
+        const ann = def[f];
+        if (f === 'annotations' && isPlain(ann) && typeof ann['title'] === 'string' && ann['title'].length > MAX_TEXT_FIELD) {
+          def[f] = { ...ann, title: capText(ann['title'], MAX_TEXT_FIELD) };
+          n.n++;
+        }
         const c = capSchema(def[f], n, f !== 'annotations');
         if (c === null) { oversize = true; break; }
         def[f] = c;
