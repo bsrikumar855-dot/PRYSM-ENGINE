@@ -91,3 +91,33 @@ test('DEC-68: ending the session with a deferral pending exits promptly and leav
   assert.ok(Date.now() - t0 < 5000);
   assert.equal(replaced(env).length, 1);
 });
+
+test('DEC-68 race: a call that arrives while the refresh that will defer is still fetching waits for the trailing swap', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control, '--list-delay', '2:600'], proxy: { minDefinitionIntervalMs: 1500 } });
+  try {
+    await l.client.handshake();
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'early' } }));
+    await waitFor(() => serverMethods(env).filter((m) => m['method'] === 'tools/list').length >= 2); // refresh in flight, list delayed
+    const waiting = l.client.call('echo', { text: 'early-call' });
+    assert.equal(toolText(await waiting), 'echo:early-call');
+    assert.equal(replaced(env).length, 2, 'the call ran after the deferred swap was audited');
+  } finally { await finish(l); }
+});
+
+test('DEC-68 race: a second deferral scheduled during the trailing refresh does not release waiting calls early', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control, '--list-delay', '2:400'], proxy: { minDefinitionIntervalMs: 1000 } });
+  try {
+    await l.client.handshake();
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'A' } }));
+    await waitFor(() => /proxy_registry_refresh_deferred/.test(l.stderrText()));
+    const waiting = l.client.call('echo', { text: 'c' });
+    await waitFor(() => serverMethods(env).filter((m) => m['method'] === 'tools/list').length >= 3); // the trailing refresh has started
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'B' } })); // arrives while it is fetching: a second pass follows and is deferred again
+    assert.equal(toolText(await waiting), 'echo:c');
+    assert.ok(replaced(env).length >= 2);
+  } finally { await finish(l); }
+});

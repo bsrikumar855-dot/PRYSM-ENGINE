@@ -816,30 +816,30 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
    * its changed definitions were audited; otherwise the call is refused as before.
    */
   async function ensureFresh(notify: boolean): Promise<boolean> {
-    if (registryFresh) return true;
-    if (shuttingDown) return false;
-    // DEC-68: a change is deferred and a trailing refresh is scheduled: wait for it, within the same bound
-    const deferred = deferDone;
-    if (deferred !== null && refreshing === null) {
-      let t: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([deferred, new Promise<void>((resolve) => { t = setTimeout(resolve, readyTimeoutMs); })]); } finally { if (t !== undefined) clearTimeout(t); }
-      return registryFresh && !shuttingDown;
+    // one deadline for the whole wait; the state is re-read after every wait, because a refresh can end in a deferral
+    // (DEC-68), a deferral can be followed by another one, and a failed refresh can be retried (at most once a second)
+    const deadline = Date.now() + readyTimeoutMs;
+    for (;;) {
+      if (registryFresh) return true;
+      if (shuttingDown) return false;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return false;
+      let waitOn: Promise<void> | null = refreshing ?? deferDone;
+      if (waitOn === null) {
+        if (!readyDone || Date.now() - lastTry < 1000) return false;
+        // a retry started here is the only party that sees the change, so it also tells the client (as the notification path does)
+        if (notify) void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
+        else void refreshTools();
+        waitOn = refreshing;
+        if (waitOn === null) return registryFresh;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([waitOn, new Promise<void>((resolve) => { timer = setTimeout(resolve, remaining); })]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
     }
-    if (refreshing === null) {
-      if (!readyDone || Date.now() - lastTry < 1000) return false;
-      // a retry started here is the only party that sees the change, so it also tells the client (as the notification path does)
-      if (notify) void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
-      else void refreshTools();
-    }
-    const inFlight = refreshing;
-    if (inFlight === null) return registryFresh;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([inFlight, new Promise<void>((resolve) => { timer = setTimeout(resolve, readyTimeoutMs); })]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-    return registryFresh && !shuttingDown;
   }
 
   // ---------------------------------------------------------------- client side
