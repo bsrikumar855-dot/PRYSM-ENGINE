@@ -134,3 +134,41 @@ test('a failed refresh blocks calls until a changed definition has been audited'
     assert.equal(toolText(await l.client.call('echo', { text: 'after audit' })), 'echo:after audit');
   } finally { await finish(l); }
 });
+
+// ---------------------------------------------------------------- round 4: freshness gate recovery and waiting
+test('round 4: a client that only calls tools recovers after a failed audited refresh without listing or a new notification', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  let failing = false;
+  const l = startLib({
+    env, serverExtra: ['--control', control],
+    proxy: { storeWrap: (s) => faulty(s, (ev) => failing && ev.kind === 'policy_activate' && (ev.outcome as Json | null)?.['event'] === 'tools_replaced') },
+  });
+  try {
+    await l.client.handshake();
+    failing = true;
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'changed definition' } }));
+    await waitFor(() => /set_tools_failed/.test(l.stderrText()));
+    const before = serverMethods(env).filter((m) => m['method'] === 'tools/call').length;
+    assert.equal(((await l.client.call('echo', { text: 'during failure' }))['result'] as Json)['isError'], true);
+    assert.equal(serverMethods(env).filter((m) => m['method'] === 'tools/call').length, before, 'nothing reached the server while the change is unaudited');
+    failing = false; // the store is healthy again; the server sends nothing more and the client does not list
+    await sleep(1200);
+    assert.equal(toolText(await l.client.call('echo', { text: 'recovered' })), 'echo:recovered');
+    assert.equal(replacedRows(env).length, 2, 'the pending change was audited before the call was forwarded');
+  } finally { await finish(l); }
+});
+
+test('round 4: a call that arrives while a refresh is in flight waits for it instead of being refused, and still runs only after the audit row', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control, '--list-delay', '2:600'] });
+  try {
+    await l.client.handshake();
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'changed while a call is waiting' } }));
+    await waitFor(() => serverMethods(env).filter((m) => m['method'] === 'tools/list').length >= 2);
+    assert.equal(replacedRows(env).length, 1, 'the refresh is still in flight');
+    assert.equal(toolText(await l.client.call('echo', { text: 'held' })), 'echo:held');
+    assert.equal(replacedRows(env).length, 2, 'the call ran after the changed definition was audited');
+  } finally { await finish(l); }
+});

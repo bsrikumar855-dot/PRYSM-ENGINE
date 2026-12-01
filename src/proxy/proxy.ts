@@ -769,6 +769,30 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     return run;
   }
 
+  /**
+   * Round 4: the freshness gate (DEC-64) must not turn one transient failure into a permanent outage for a client
+   * that only calls tools. A caller that finds the registry unresolved waits (bounded by readyTimeoutMs) for the
+   * refresh in flight, or starts one when none ran in the last second. It proceeds only if that refresh succeeded and
+   * its changed definitions were audited; otherwise the call is refused as before.
+   */
+  async function ensureFresh(): Promise<boolean> {
+    if (registryFresh) return true;
+    if (shuttingDown) return false;
+    if (refreshing === null) {
+      if (!readyDone || Date.now() - lastTry < 1000) return false;
+      void refreshTools();
+    }
+    const inFlight = refreshing;
+    if (inFlight === null) return registryFresh;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([inFlight, new Promise<void>((resolve) => { timer = setTimeout(resolve, readyTimeoutMs); })]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    return registryFresh && !shuttingDown;
+  }
+
   // ---------------------------------------------------------------- client side
   const inflight = new Map<string, Entry>();
   let callsInflight = 0;
@@ -789,7 +813,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
-      if (!registryFresh) {
+      if (!(await ensureFresh())) {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
@@ -902,9 +926,8 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function handleToolsList(id: string | number): Promise<void> {
     try {
-      if ((!goodOnce || !registryFresh) && refreshing === null && Date.now() - lastTry >= 1000 && readyDone && !shuttingDown) await refreshTools();
-      const ok = await waitReady();
-      if (!ok || !registryFresh) respondError(id, -32603, 'tools not ready');
+      const ok = (await waitReady()) && (await ensureFresh());
+      if (!ok) respondError(id, -32603, 'tools not ready');
       else respond(id, { tools: listed });
     } finally {
       inflight.delete(keyOf(id));

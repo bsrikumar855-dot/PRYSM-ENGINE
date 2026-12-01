@@ -44,3 +44,22 @@ test('read-only supplied key is checked before keyed operations', () => {
   openStore({ path, hmacKey: a }).close();
   assert.throws(() => openStore({ path, hmacKey: Buffer.alloc(32, 9), readOnly: true }).close(), mismatch);
 });
+
+test('round 4: a refused open of a legacy store leaves its identity rows untouched (the upgrade is part of the open transaction); a tampered full id locks the store out instead of being replaced', () => {
+  const path = dbPath(tmpDir());
+  openStore({ path, hmacKey: a }).close();
+  sql(path, "DELETE FROM meta WHERE key='key_id_full'");
+  const metaOf = (): string => {
+    const db = new DatabaseSync(path, { readOnly: true });
+    try { return JSON.stringify(db.prepare("SELECT key, value FROM meta WHERE key LIKE 'key_id%' ORDER BY key").all()); } finally { db.close(); }
+  };
+  const legacy = metaOf();
+  assert.doesNotMatch(legacy, /key_id_full/);
+  assert.throws(() => openStore({ path, hmacKey: Buffer.alloc(32, 7) }).close(), mismatch);
+  assert.equal(metaOf(), legacy, 'no full id was written by the refused open');
+  openStore({ path, hmacKey: a }).close();
+  assert.match(metaOf(), /key_id_full/);
+  sql(path, "UPDATE meta SET value='not-a-digest' WHERE key='key_id_full'");
+  assert.throws(() => openStore({ path, hmacKey: a }).close(), mismatch);
+  assert.match(metaOf(), /not-a-digest/, 'the tampered value is not repaired silently');
+});
