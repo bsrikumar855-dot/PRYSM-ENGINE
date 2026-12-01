@@ -2,9 +2,15 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (independent r3 review, 2026-12-01; DEC-63 to DEC-65)
+
+- Writable stores add and check a full key digest; supplied keys are checked on read-only opens. Existing short-only stores upgrade on the first successful writable open, with the legacy and metadata-downgrade limitations in DEC-63.
+- A pending or failed registry refresh now blocks new tool calls and listings until a successful audited refresh, preventing use of stale registry permissions after an announced change.
+- Definition churn remains open; DEC-65 records options and a recommendation.
+
 ## Unreleased (round r2, 2026-12-01; DEC-59 to DEC-62)
 
-Not published. Not independently reviewed.
+Not published; reviewed in r3.
 
 - Proxy: draft-07 `dependencies` schemas keep their capped descriptions and `annotations.title` is shortened instead of hiding the tool.
 - Docs: pins still cover only name, description and inputSchema (accepted, DEC-61); definition churn writes a durable row and a notification per refresh without a rate limit (open residual, DEC-62); precise key-directory and taint limits (DEC-59, DEC-62).

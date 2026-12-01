@@ -168,3 +168,7 @@ Tests: `test/guard/agent-facet.test.ts`.
 - A key this open created is judged again on the linked key file.
 - Temp leftovers are swept on every writable open.
 - Residual: a handle opened on the temp file before its ACL is tightened keeps access; keep the key directory readable only by the user.
+
+
+## Key identity amendment (DEC-63)
+Writable opens record/check the full SHA-256 key digest in `key_id_full` alongside the legacy eight-hex `key_id`. A legacy store gains the full digest on its first successful writable open; read-only opens with a supplied key check the full digest when present and otherwise the legacy id. An existing nonce with missing `key_id` fails `key_mismatch`. Keyless read-only access does not validate a key. The first legacy check remains 32-bit, database metadata can be downgraded by a database writer, and old binaries ignore the full digest. Store a high-entropy key: the full digest allows offline tests of key guesses.

@@ -125,3 +125,7 @@ Tests: `test/proxy/s08-text.test.ts`, `test/proxy/s04-forwarded.test.ts`.
 - The registry audit `defs_hash` hashes the sorted names and hashes of all six whitelisted original definition fields. A change to any of those fields on an exposed tool writes a durable `tools_replaced` row before replacing the listed cache; the corresponding list-change notification covers all listed tools. Schema pins remain the existing name/description/inputSchema hash and do not constrain title, annotations or outputSchema.
 - Nested text is shortened only for `title` or `description` strings at recognized schema nodes. Property maps distinguish property names from keywords; literal values, unknown keyword subtrees and annotations are not shortened. An over-long string there hides the tool.
 Tests: `test/proxy/m2-22b.test.ts`, `test/proxy/s08-text.test.ts`.
+
+
+## 16. Registry freshness amendment (DEC-64)
+A refresh request immediately makes the registry unavailable for new calls and listings until refresh succeeds and any changed exposed registry has been durably audited. Failure retains the last audited registry internally, but tools/list returns an error and calls return unavailable; a later server notification or client tools/list after the one-second retry interval retries. Already-dispatched calls and unannounced server behaviour changes are not stopped. `test/proxy/m2-22b.test.ts` covers the failed-append gate and recovery.
