@@ -86,7 +86,7 @@ function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = n
     for (const [k, x] of Object.entries(v)) {
       if (k.length > MAX_SCHEMA_KEY) throw new RangeError('long key');
       const child = kind === 'map' ? 'schema' : kind !== 'schema' ? 'data' :
-        PROSE_KEYS.has(k) && typeof x === 'string' ? 'schema' : SCHEMA_MAPS.has(k) ? 'map' : SCHEMA_ARRAYS.has(k) ? 'array' :
+        PROSE_KEYS.has(k) && typeof x === 'string' ? 'schema' : SCHEMA_MAPS.has(k) ? 'map' : SCHEMA_ARRAYS.has(k) || (k === 'items' && Array.isArray(x)) ? 'array' :
         SCHEMA_SINGLE.has(k) ? 'schema' : 'data';
       Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, kind === 'map' ? null : k, child), enumerable: true, writable: true, configurable: true });
     }

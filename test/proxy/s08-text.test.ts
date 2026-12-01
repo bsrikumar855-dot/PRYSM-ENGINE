@@ -131,3 +131,16 @@ test('unknown schema keyword data is not shortened as prose', async () => {
   try { assert.equal((await l.client.handshake()).some((x) => x['name'] === 'extension_data'), false); }
   finally { await finish(l); }
 });
+
+test('draft-07 tuple items: a long description on an item schema is shortened, not a reason to hide the tool', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({ add: [{ name: 'tuple_tool', inputSchema: { type: 'object', properties: { p: { type: 'array', items: [{ type: 'string', description: 'w'.repeat(5000) }, { type: 'number' }] } } } }] }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  try {
+    const t = (await l.client.handshake()).find((x) => x['name'] === 'tuple_tool');
+    assert.ok(t, 'tool is listed');
+    const items = ((((t['inputSchema'] as Json)['properties'] as Json)['p'] as Json)['items']) as Json[];
+    assert.equal((items[0]?.['description'] as string).length, 4096);
+  } finally { await finish(l); }
+});

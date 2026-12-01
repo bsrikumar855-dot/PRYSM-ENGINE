@@ -6,7 +6,8 @@ All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder
 
 - Registry change audits and list-change notifications now cover title, annotations and outputSchema as well as the existing fields. Policy pins remain unchanged and do not protect those three fields.
 - Schema property names such as `default` and `enum` no longer hide a tool solely because their schema description is long. Unknown schema keyword subtrees and annotations are treated as data, so long strings there hide the tool rather than being changed.
-- Clarified SQLite sidecar content and key-directory protection limits.
+- Draft-07 tuple `items` schemas keep their capped descriptions instead of hiding the tool.
+- Clarified SQLite sidecar content, session-taint and key-directory protection limits.
 
 ## Unreleased (round r1, 2026-12-01): open hardening items (DEC-56, DEC-57)
 
