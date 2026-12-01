@@ -2,6 +2,14 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (round r4, 2026-12-01; DEC-66, DEC-67)
+
+Not published. Not independently reviewed.
+
+- Proxy: a call that finds the tool registry unresolved now waits (up to `--ready-timeout-ms`) for the refresh in flight, or retries a failed one at most once a second, instead of being refused until a client list request or server notification; a retry started by a call also sends `notifications/tools/list_changed` when the listing changed.
+- Docs: key identity migration reviewed with the previous and current store code side by side, residuals restated (DEC-66).
+- Tests: legacy-store refusal leaves identity rows untouched, tampered full key id, call-only recovery, waiting call, fixture option `--list-delay`.
+
 ## Unreleased (independent r3 review, 2026-12-01; DEC-63 to DEC-65)
 
 - Writable stores add and check a full key digest; supplied keys are checked on read-only opens. Existing short-only stores upgrade on the first successful writable open, with the legacy and metadata-downgrade limitations in DEC-63.

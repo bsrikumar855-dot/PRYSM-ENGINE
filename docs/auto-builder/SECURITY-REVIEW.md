@@ -210,3 +210,16 @@ Static inspection, targeted Windows tests and the project checks; no penetration
 - **R2-8, Low-Medium, open:** definition churn can flood audit and notifications. DEC-65 compares alternatives and recommends a bounded, fail-closed coalescing interval for an owner decision.
 - **Schema and pin coverage:** no additional applicator defect confirmed; long unknown extension data can hide a tool. Existing pins still exclude title, annotations and outputSchema; DEC-65 records a versioned full-pin upgrade path.
 - **Deny, taint and audit:** reviewed snapshot, deny quantification and uncertainty, taint ordering and audit-before-execute; no additional confirmed bypass beyond R3-2. Sink path/URL parity, taint reset and already-dispatched concurrent calls remain deployment limits.
+
+## Round r4 (2026-12-01): independent review of 4d1b581 (key identity) and 77d44f4 (registry freshness)
+Reviewer is not the author of those commits. Static reading, side-by-side runs of the previous and current store code, fixture-server tests. No penetration test, no real third-party MCP server, no localised Windows, no POSIX or macOS run. The r4 changes (589f893 and the commit after it) have not been independently reviewed. This records evidence; it makes no claim of security.
+
+| Id | Sev | Finding | Status |
+|---|---|---|---|
+| R4-1 | Info | Key migration: atomic upgrade, mixed old/new binaries work, no silent key creation, no lockout of an untampered store | No change; two tests added (DEC-66) |
+| R4-2 | Low (residual) | First legacy upgrade trusts a 32-bit id; deleting `key_id_full` downgrades; older binaries ignore the full digest; the digest is an offline oracle for low-entropy supplied keys | Open, stated precisely (DEC-66) |
+| R4-3 | Medium-Low (availability) | After a failed registry refresh a client that only calls tools was refused indefinitely | Fixed (DEC-67); test fails on the previous code |
+| R4-4 | Low (availability) | Calls refused while any refresh was in flight | Fixed (DEC-67): bounded wait; test fails on the previous code |
+| R4-5 | Low | A retry started by a call dropped its list_changed | Fixed (DEC-67); test fails on the previous code |
+| R4-6 | Info | Calls already dispatched, and unannounced server changes, are outside the gate | Documented (DEC-64, DEC-67) |
+| R4-7 | Low-Medium (open) | Definition churn throttle | Awaiting owner decision (DEC-65), not implemented |

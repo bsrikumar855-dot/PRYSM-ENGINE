@@ -156,6 +156,7 @@ test('round 4: a client that only calls tools recovers after a failed audited re
     await sleep(1200);
     assert.equal(toolText(await l.client.call('echo', { text: 'recovered' })), 'echo:recovered');
     assert.equal(replacedRows(env).length, 2, 'the pending change was audited before the call was forwarded');
+    assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length, 1, 'the client is told that the listing changed, even though the retry was started by a call');
   } finally { await finish(l); }
 });
 

@@ -775,12 +775,14 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
    * refresh in flight, or starts one when none ran in the last second. It proceeds only if that refresh succeeded and
    * its changed definitions were audited; otherwise the call is refused as before.
    */
-  async function ensureFresh(): Promise<boolean> {
+  async function ensureFresh(notify: boolean): Promise<boolean> {
     if (registryFresh) return true;
     if (shuttingDown) return false;
     if (refreshing === null) {
       if (!readyDone || Date.now() - lastTry < 1000) return false;
-      void refreshTools();
+      // a retry started here is the only party that sees the change, so it also tells the client (as the notification path does)
+      if (notify) void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
+      else void refreshTools();
     }
     const inFlight = refreshing;
     if (inFlight === null) return registryFresh;
@@ -813,7 +815,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
-      if (!(await ensureFresh())) {
+      if (!(await ensureFresh(true))) {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
@@ -926,7 +928,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function handleToolsList(id: string | number): Promise<void> {
     try {
-      const ok = (await waitReady()) && (await ensureFresh());
+      const ok = (await waitReady()) && (await ensureFresh(false));
       if (!ok) respondError(id, -32603, 'tools not ready');
       else respond(id, { tools: listed });
     } finally {
