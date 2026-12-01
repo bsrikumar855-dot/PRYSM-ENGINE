@@ -59,3 +59,20 @@ test('Windows: the key the store creates can be deleted by its owner (DELETE is 
   const out = spawnSync(join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32', 'icacls.exe'), [kp], { encoding: 'utf8' }).stdout;
   assert.match(out, /\(R,W,D\)/, 'the owner entry carries D, so removing the key does not depend on rights over the parent directory');
 });
+
+test('Windows: one failed token lookup is not remembered for the life of the process', { skip: process.platform !== 'win32' }, () => {
+  const mod = new URL('../../src/store/index.ts', import.meta.url).href;
+  const realRoot = process.env['SystemRoot'] ?? 'C:/Windows';
+  const script = `
+    const { currentAclUser } = await import(${JSON.stringify(mod)});
+    const good = process.env['SystemRoot'];
+    process.env['SystemRoot'] = 'Z:' + String.fromCharCode(92) + 'nowhere';
+    const first = currentAclUser();
+    process.env['SystemRoot'] = good;
+    const second = currentAclUser();
+    console.log(JSON.stringify({ first, secondOk: typeof second === 'string' && second.includes(String.fromCharCode(92)) }));
+  `;
+  const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, SystemRoot: realRoot } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim()), { first: null, secondOk: true });
+});

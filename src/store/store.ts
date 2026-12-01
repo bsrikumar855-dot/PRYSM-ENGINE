@@ -507,11 +507,12 @@ function windowsTokenUser(): { name: string; sid: string } | null {
   if (tokenUserCache !== undefined) return tokenUserCache;
   try {
     const r = spawnSync(sys32('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { shell: false, timeout: 5000, windowsHide: true, encoding: 'utf8' });
-    tokenUserCache = r.error === undefined && r.status === 0 && typeof r.stdout === 'string' ? parseWhoami(r.stdout) : null;
+    const u = r.error === undefined && r.status === 0 && typeof r.stdout === 'string' ? parseWhoami(r.stdout) : null;
+    if (u !== null) tokenUserCache = u; // a failure is not remembered: one transient timeout must not fail closed for the whole process
+    return u;
   } catch {
-    tokenUserCache = null;
+    return null;
   }
-  return tokenUserCache;
 }
 
 /** The principal key-file ACLs are judged against: `DOMAIN\user` from the token on Windows, else the OS user name. */
