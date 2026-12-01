@@ -19,7 +19,7 @@ Node.js 24 or newer. No runtime dependencies. Development dependencies: TypeScri
 
 ```bash
 npm install --ignore-scripts
-npm test            # full suite (618 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
+npm test            # full suite (620 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
 npm run typecheck
 npm run corpus      # labelled adversarial policy corpus (563 cases: 435 decision, 128 policy-load)
 npm run eval        # accuracy runner incl. 326-case benign set (prints known false positives)

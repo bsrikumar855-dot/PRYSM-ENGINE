@@ -133,4 +133,5 @@ A refresh request immediately makes the registry unavailable for new calls and l
 ## 16. Registry swap limit (DEC-68, opt-in)
 - `--min-definition-interval-ms N` (library `minDefinitionIntervalMs`): minimum time between two registry swaps; off when absent. The first swap is never delayed.
 - A refresh that would swap sooner is deferred: no swap, no row, no `list_changed`; calls and listings stay withheld (section 15 gate); sink line `{"prysm":"proxy_registry_refresh_deferred","wait_ms":..,"suppressed":..}`; one trailing refresh runs at the end of the interval and uses the newest definitions, and its `tools_replaced` row carries `suppressed`.
+- A call or a `tools/list` that arrives while a change is deferred waits for the trailing refresh, bounded by `--ready-timeout-ms`; after the bound it is refused. The trailing timer is cleared on shutdown.
 - Nothing is silently dropped: the count is recorded; intermediate definitions are not individually audited.

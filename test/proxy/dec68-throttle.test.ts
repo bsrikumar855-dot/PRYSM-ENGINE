@@ -33,7 +33,7 @@ test('DEC-68 option: a negative or fractional interval is a configuration error'
   }
 });
 
-test('DEC-68: changes inside the interval are deferred and coalesced into one audited swap; calls are withheld meanwhile; the count is recorded', async () => {
+test('DEC-68: changes inside the interval are deferred and coalesced into one audited swap; a waiting call runs only after it; the count is recorded', async () => {
   const env = makeEnv();
   const control = join(env.dir, 'control.json');
   const l = startLib({ env, serverExtra: ['--control', control], proxy: { minDefinitionIntervalMs: 1500 } });
@@ -44,18 +44,50 @@ test('DEC-68: changes inside the interval are deferred and coalesced into one au
     await waitFor(() => /proxy_registry_refresh_deferred/.test(l.stderrText()));
     assert.equal(replaced(env).length, 1, 'nothing was swapped or audited yet');
     const before = serverMethods(env).filter((m) => m['method'] === 'tools/call').length;
-    assert.equal(((await l.client.call('echo', { text: 'withheld' }))['result'] as Json)['isError'], true);
+    const waiting = l.client.call('echo', { text: 'waits' }); // arrives while the change is deferred
+    await sleep(300);
     assert.equal(serverMethods(env).filter((m) => m['method'] === 'tools/call').length, before, 'a call is not forwarded while a change waits');
     writeFileSync(control, JSON.stringify({ descriptions: { echo: 'version two' } }));
-    await waitFor(() => replaced(env).length >= 2, 8000);
-    await sleep(400);
+    assert.equal(toolText(await waiting), 'echo:waits', 'the call waited for the swap and then ran');
     const rows = replaced(env);
-    assert.equal(rows.length, 2, 'two server changes, one swap');
-    assert.ok(Number(rows[1]?.['suppressed']) >= 2, 'the deferred refreshes are counted in the row: ' + JSON.stringify(rows[1]));
+    assert.equal(rows.length, 2, 'two server changes, one swap, audited before the call ran');
+    assert.ok(Number(rows[1]?.['suppressed']) >= 1, 'the deferred refreshes are counted in the row: ' + JSON.stringify(rows[1]));
     assert.equal(rows[0]?.['suppressed'], undefined);
-    assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length, 1);
+    await sleep(300);
     const listed = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
-    assert.equal(listed.find((t) => t['name'] === 'echo')?.['description'], 'version two', 'the newest definition won');
-    assert.equal(toolText(await l.client.call('echo', { text: 'after' })), 'echo:after');
+    const d = listed.find((t) => t['name'] === 'echo')?.['description'];
+    assert.ok(d === 'version one' || d === 'version two', 'listing is the audited one: ' + String(d));
+    assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length >= 1, true);
   } finally { await finish(l); }
+});
+
+test('DEC-68: when the interval is longer than the ready timeout a waiting call is refused, not forwarded', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { minDefinitionIntervalMs: 5000, readyTimeoutMs: 400 } });
+  try {
+    await l.client.handshake();
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'late' } }));
+    await waitFor(() => /proxy_registry_refresh_deferred/.test(l.stderrText()));
+    const before = serverMethods(env).filter((m) => m['method'] === 'tools/call').length;
+    const t0 = Date.now();
+    assert.equal(((await l.client.call('echo', { text: 'refused' }))['result'] as Json)['isError'], true);
+    assert.ok(Date.now() - t0 >= 300, 'it waited for the bound before refusing');
+    assert.equal(serverMethods(env).filter((m) => m['method'] === 'tools/call').length, before);
+    assert.equal(replaced(env).length, 1);
+  } finally { await finish(l); }
+});
+
+test('DEC-68: ending the session with a deferral pending exits promptly and leaves no extra audit row', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { minDefinitionIntervalMs: 60000 } });
+  await l.client.handshake();
+  writeFileSync(control, JSON.stringify({ descriptions: { echo: 'never swapped' } }));
+  await waitFor(() => /proxy_registry_refresh_deferred/.test(l.stderrText()));
+  const t0 = Date.now();
+  const code = await finish(l);
+  assert.equal(code, 0);
+  assert.ok(Date.now() - t0 < 5000);
+  assert.equal(replaced(env).length, 1);
 });

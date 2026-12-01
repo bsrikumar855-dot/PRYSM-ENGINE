@@ -552,6 +552,12 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   let lastSwapAt: number | null = null; // DEC-68
   let suppressed = 0; // refreshes deferred since the last swap (DEC-68)
   let deferTimer: ReturnType<typeof setTimeout> | null = null;
+  let deferDone: Promise<void> | null = null; // resolves when the trailing refresh of a deferral has finished or was cancelled
+  let deferResolve: (() => void) | null = null;
+  function clearDefer(): void {
+    if (deferTimer !== null) { clearTimeout(deferTimer); deferTimer = null; }
+    if (deferResolve !== null) { const r = deferResolve; deferResolve = null; deferDone = null; r(); }
+  }
   let goodOnce = false;
   // A server may change behaviour as soon as it announces a list change. Do not call it with a stale registry.
   let registryFresh = false;
@@ -744,11 +750,15 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
         suppressed++;
         const wait = lastSwapAt + minDefinitionIntervalMs - Date.now();
         proxyLine('proxy_registry_refresh_deferred', { wait_ms: Math.max(0, wait), suppressed });
-        if (deferTimer === null) {
+        if (deferTimer === null && !shuttingDown) {
+          if (deferResolve !== null) deferResolve(); // a waiter of the previous deferral is released, it re-checks the gate
+          deferDone = new Promise<void>((resolve) => { deferResolve = resolve; });
           deferTimer = setTimeout(() => {
             deferTimer = null;
-            if (shuttingDown) return;
-            void refreshTools().then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); });
+            if (shuttingDown) { clearDefer(); return; }
+            void refreshTools()
+              .then((changed) => { if (changed && !shuttingDown) writeClient({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }); })
+              .finally(() => { if (deferTimer === null) clearDefer(); });
           }, Math.max(1, wait));
           deferTimer.unref();
         }
@@ -808,6 +818,13 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   async function ensureFresh(notify: boolean): Promise<boolean> {
     if (registryFresh) return true;
     if (shuttingDown) return false;
+    // DEC-68: a change is deferred and a trailing refresh is scheduled: wait for it, within the same bound
+    const deferred = deferDone;
+    if (deferred !== null && refreshing === null) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      try { await Promise.race([deferred, new Promise<void>((resolve) => { t = setTimeout(resolve, readyTimeoutMs); })]); } finally { if (t !== undefined) clearTimeout(t); }
+      return registryFresh && !shuttingDown;
+    }
     if (refreshing === null) {
       if (!readyDone || Date.now() - lastTry < 1000) return false;
       // a retry started here is the only party that sees the change, so it also tells the client (as the notification path does)
@@ -1214,7 +1231,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     serverDead = true;
     resolveGone();
     if (shuttingDown) { failAllPending(new ServerExitError('server_exit')); return; } // client EOF path: do not wait out forwards to a dead server
-    shuttingDown = true;
+    shuttingDown = true; clearDefer();
     proxyLine('proxy_server_exit', { code, ...(signal !== null ? { signal } : {}) });
     failAllPending(new ServerExitError('server_exit'));
     markReady();
@@ -1233,7 +1250,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       serverDead = true;
       resolveGone();
       if (shuttingDown) return;
-      shuttingDown = true;
+      shuttingDown = true; clearDefer();
       proxyLine('proxy_server_exit', { code: null, reason: 'spawn_failed' });
       failAllPending(new ServerExitError('server_exit'));
       markReady();
@@ -1251,7 +1268,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function onClientEnd(code: number): Promise<void> {
     if (shuttingDown) return;
-    shuttingDown = true;
+    shuttingDown = true; clearDefer();
     muteOutput = true;
     for (const e of inflight.values()) e.ctl.abort();
     markReady();
@@ -1288,7 +1305,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     stop: () => onClientEnd(0),
     fatal: (): void => {
       proxyLine('proxy_fatal');
-      shuttingDown = true;
+      shuttingDown = true; clearDefer();
       muteOutput = true;
       killChild();
     },
