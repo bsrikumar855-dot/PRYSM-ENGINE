@@ -86,7 +86,7 @@ test('round 2: a pinned tool whose title changes stays callable (the pin does no
   } finally { await finish(l); }
 });
 
-test('round 2: a metadata-only change whose audit append fails keeps the last good listing, sends no notification and writes no row; the next refresh succeeds', async () => {
+test('round 2: a metadata-only change whose audit append fails withholds listing, sends no notification and writes no row; the next refresh succeeds', async () => {
   const env = makeEnv();
   const control = join(env.dir, 'control.json');
   let failing = false;
@@ -99,8 +99,7 @@ test('round 2: a metadata-only change whose audit append fails keeps the last go
     failing = true;
     writeFileSync(control, JSON.stringify({ remove: ['echo'], add: [{ ...ECHO, title: 'blocked title' }] }));
     await waitFor(() => /set_tools_failed/.test(l.stderrText()));
-    const listed = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
-    assert.equal(listed.find((t) => t['name'] === 'echo')?.['title'], undefined, 'client still sees the last good definition');
+    assert.ok((await l.client.request('tools/list'))['error'], 'stale definitions are withheld');
     assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length, 0);
     assert.equal(replacedRows(env).length, 1, 'no row for the failed swap');
     failing = false;
@@ -109,5 +108,29 @@ test('round 2: a metadata-only change whose audit append fails keeps the last go
     await l.client.next((m) => m['method'] === 'notifications/tools/list_changed');
     const again = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
     assert.equal(again.find((t) => t['name'] === 'echo')?.['title'], 'second title');
+  } finally { await finish(l); }
+});
+
+test('a failed refresh blocks calls until a changed definition has been audited', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  let failing = false;
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: {
+    storeWrap: (s) => faulty(s, (ev) => failing && ev.kind === 'policy_activate' && (ev.outcome as Json | null)?.['event'] === 'tools_replaced'),
+  } });
+  try {
+    await l.client.handshake();
+    failing = true;
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'changed definition' } }));
+    await waitFor(() => /set_tools_failed/.test(l.stderrText()));
+    const before = serverMethods(env).filter((m) => m['method'] === 'tools/call').length;
+    const result = await l.client.call('echo', { text: 'not forwarded' });
+    assert.equal((result['result'] as Json)['isError'], true);
+    assert.equal(serverMethods(env).filter((m) => m['method'] === 'tools/call').length, before);
+    assert.ok((await l.client.request('tools/list'))['error']);
+    failing = false;
+    writeFileSync(control, JSON.stringify({ descriptions: { echo: 'changed again' } }));
+    await waitFor(() => replacedRows(env).length === 2);
+    assert.equal(toolText(await l.client.call('echo', { text: 'after audit' })), 'echo:after audit');
   } finally { await finish(l); }
 });

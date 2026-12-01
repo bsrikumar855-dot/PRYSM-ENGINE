@@ -336,7 +336,7 @@ test('9.12 backpressure: with a non-reading client the proxy pauses the server s
 });
 
 // ---------------------------------------------------------------- registry failure with a fault-injected store
-test('9.14 a failing setTools audit append keeps the last good registry and writes proxy_registry_refresh_failed', async () => {
+test('9.14 a failing setTools audit append withholds stale tools and writes proxy_registry_refresh_failed', async () => {
   const env = makeEnv();
   const control = join(env.dir, 'control.json');
   let failing = false;
@@ -351,9 +351,8 @@ test('9.14 a failing setTools audit append keeps the last good registry and writ
   writeFileSync(control, JSON.stringify({ remove: ['big'] }));
   await waitFor(() => /set_tools_failed/.test(l.stderrText()));
   assert.match(l.stderrText(), /\{"prysm":"proxy_registry_refresh_failed","reason":"set_tools_failed"\}/);
-  const tools = ((await l.client.request('tools/list'))['result'] as Json)['tools'] as Json[];
-  assert.ok(tools.some((t) => t['name'] === 'big'), 'last good listing kept');
-  assert.equal(toolText(await l.client.call('echo', { text: 'ok' })), 'echo:ok');
+  assert.ok((await l.client.request('tools/list'))['error'], 'stale listing is withheld');
+  assert.equal(((await l.client.call('echo', { text: 'blocked' }))['result'] as Json)['isError'], true);
   assert.equal(l.client.messages.filter((m) => m['method'] === 'notifications/tools/list_changed').length, 0);
   await finish(l);
 });

@@ -541,6 +541,8 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   let lastListKey: string | null = null;
   let lastRegKey: string | null = null;
   let goodOnce = false;
+  // A server may change behaviour as soon as it announces a list change. Do not call it with a stale registry.
+  let registryFresh = false;
   let lastTry = 0;
   let readyDone = false;
   let refreshing: Promise<void> | null = null;
@@ -740,6 +742,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
     exposedPolicy = nextExposed;
     schemaChanged = nextChanged;
     goodOnce = true;
+    registryFresh = !refreshAgain;
     keyParts.sort();
     const key = JSON.stringify(keyParts);
     const changed = lastListKey !== null && key !== lastListKey;
@@ -748,6 +751,7 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
   }
 
   function refreshTools(): Promise<boolean> {
+    registryFresh = false;
     if (refreshing !== null) {
       refreshAgain = true; // coalesced: at most one running + one queued
       return refreshing.then(() => false);
@@ -782,6 +786,10 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
       }
       const ready = await waitReady();
       if (!ready) {
+        respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
+        return;
+      }
+      if (!registryFresh) {
         respond(id, blockedResult('unavailable', admin.denyUnexposed(params['name'], 'not_ready').decision_id));
         return;
       }
@@ -894,9 +902,9 @@ export function createProxy(opts: ProxyOptions): ProxyHandle {
 
   async function handleToolsList(id: string | number): Promise<void> {
     try {
-      if (!goodOnce && Date.now() - lastTry >= 1000 && readyDone && !shuttingDown) await refreshTools();
+      if ((!goodOnce || !registryFresh) && refreshing === null && Date.now() - lastTry >= 1000 && readyDone && !shuttingDown) await refreshTools();
       const ok = await waitReady();
-      if (!ok) respondError(id, -32603, 'tools not ready');
+      if (!ok || !registryFresh) respondError(id, -32603, 'tools not ready');
       else respond(id, { tools: listed });
     } finally {
       inflight.delete(keyOf(id));
