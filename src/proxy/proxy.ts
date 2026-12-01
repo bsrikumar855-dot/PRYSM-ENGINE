@@ -64,6 +64,8 @@ function capText(s: string, max: number): string {
 const MAX_SCHEMA_KEY = 256;
 /** Keys whose string value is prose and may be shortened; any other over-long string changes meaning if cut. */
 const PROSE_KEYS = new Set(['description', 'title']);
+/** Keys whose whole subtree is data (a literal value), never prose, whatever its inner keys are called. */
+const DATA_KEYS = new Set(['enum', 'const', 'default', 'example', 'examples']);
 
 /**
  * S-08 / F10: caps text nested in a server-supplied schema or annotations object. Only `description` and `title`
@@ -71,20 +73,20 @@ const PROSE_KEYS = new Set(['description', 'title']);
  * meaning a cut would change), any key over MAX_SCHEMA_KEY characters, or nesting deeper than 64 throws, and the tool
  * is then not listed (second review F and N5).
  */
-function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null): unknown {
+function capDeep(v: unknown, n: { n: number }, depth = 0, key: string | null = null, data = false): unknown {
   if (depth > 64) throw new RangeError('too deep');
   if (typeof v === 'string') {
     if (v.length <= MAX_TEXT_FIELD) return v;
-    if (key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
+    if (data || key === null || !PROSE_KEYS.has(key)) throw new RangeError('long structural string');
     n.n++;
     return capText(v, MAX_TEXT_FIELD);
   }
-  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null));
+  if (Array.isArray(v)) return v.map((x) => capDeep(x, n, depth + 1, null, data));
   if (typeof v === 'object' && v !== null) {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
       if (k.length > MAX_SCHEMA_KEY) throw new RangeError('long key');
-      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, k), enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(out, k, { value: capDeep(x, n, depth + 1, k, data || DATA_KEYS.has(k)), enumerable: true, writable: true, configurable: true });
     }
     return out;
   }

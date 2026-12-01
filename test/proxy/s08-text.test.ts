@@ -90,3 +90,20 @@ test('second review F: an invalid protocolVersion is refused, not replaced; a lo
   assert.deepEqual((r2['result'] as Json)['serverInfo'], { name: 'n'.repeat(64), version: 'v?' });
   await finish(long);
 });
+
+test('review r1: an over-long string under enum / const / default hides the tool even when its inner key is called description', async () => {
+  const env = makeEnv();
+  const control = join(env.dir, 'control.json');
+  writeFileSync(control, JSON.stringify({
+    add: [
+      { name: 'enum_obj', description: 'e', inputSchema: { type: 'object', properties: { x: { enum: [{ description: 'q'.repeat(5000) }] } } } },
+      { name: 'default_obj', description: 'd', inputSchema: { type: 'object', properties: { x: { default: { title: 'q'.repeat(5000) } } } } },
+      { name: 'prose_ok', description: 'ok', inputSchema: { type: 'object', properties: { x: { type: 'string', description: 'q'.repeat(5000) } } } },
+    ],
+  }));
+  const l = startLib({ env, serverExtra: ['--control', control], proxy: { listMode: 'show' } });
+  const names = (await l.client.handshake()).map((t) => t['name']);
+  for (const n of ['enum_obj', 'default_obj']) assert.equal(names.includes(n), false, n);
+  assert.equal(names.includes('prose_ok'), true);
+  await finish(l);
+});
