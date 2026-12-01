@@ -119,3 +119,9 @@ Tests: `test/proxy/s04-forwarded.test.ts`, `test/proxy/s08-text.test.ts`, `test/
 - **initialize.** A `protocolVersion` that is not 1 to 32 printable ASCII characters is refused: the client gets a JSON-RPC error and the sink gets `proxy_initialize_refused {reason: "protocol_version"}`. `serverInfo.name` and `version` are truncated to 64 characters (non-printable characters become `?`), or default to `server` / `0` when missing.
 - **Client notifications.** An allow-listed client notification forwarded to the server writes a `method_forwarded` row with `direction: "to_server"`; it does not taint.
 Tests: `test/proxy/s08-text.test.ts`, `test/proxy/s04-forwarded.test.ts`.
+
+
+## 15. Independent r1 amendment (DEC-58)
+- The registry audit `defs_hash` hashes the sorted names and hashes of all six whitelisted original definition fields. A change to any of those fields on an exposed tool writes a durable `tools_replaced` row before replacing the listed cache; the corresponding list-change notification covers all listed tools. Schema pins remain the existing name/description/inputSchema hash and do not constrain title, annotations or outputSchema.
+- Nested text is shortened only for `title` or `description` strings at recognized schema nodes. Property maps distinguish property names from keywords; literal values, unknown keyword subtrees and annotations are not shortened. An over-long string there hides the tool.
+Tests: `test/proxy/m2-22b.test.ts`, `test/proxy/s08-text.test.ts`.

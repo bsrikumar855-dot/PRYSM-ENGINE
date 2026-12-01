@@ -1,8 +1,8 @@
 # Security review
 
-**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The DEC-50..54 fixes were re-reviewed once; the revisions made after that second review (DEC-55) have not been re-reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
+**Current status (production phase P1, after two independent re-reviews on 2026-11-20 and the fixes that followed each):** no Critical or High finding is open in the reviewed scope. The DEC-50..55 changes and round r1 were independently reviewed in this round; the DEC-58 revisions have not been independently re-reviewed. The register below shows the current state of each design-phase item (the original open/closed history is in DECISIONS.md and the milestone sections). Methods across the project: static inspection, the project's own tests, reviewers' local probe scripts. Penetration testing: not performed. Dependency scanning: not performed (no runtime dependencies). **No claim of security is made.**
 
-Open items (all Medium or lower): the residual risks listed at the end of the P1 re-review section below, and three earlier Low items that are accepted with reasons (DEC-57): M2-05, M3-11, M4-02. M2-22b was fixed in round r1 (DEC-56); M3-12 and M3-13 were already fixed and are closed. Round r1 (last section of this file) was done by the author of the fixes, not by an independent reviewer, and its changes have not been independently reviewed. Fixed or mitigated in the production phase: S-02 (mitigated by the host-only agent facet; the raw `guard.call` still trusts its caller by design), S-03, S-04, S-05 (mitigated), S-06, S-07, S-08 (mitigated), S-09, M2-21, M2-22a, M5-05 and the explain wording for uninterpretable values (DEC-43 to DEC-54).
+Open items (all Medium or lower): the residual risks listed at the end of the P1 re-review section below, and three earlier Low items that are accepted with reasons (DEC-57): M2-05, M3-11, M4-02. M2-22b was fixed in round r1 (DEC-56); M3-12 and M3-13 were already fixed and are closed. The first r1 pass was performed by the author; the independent follow-up is recorded below (DEC-58). Fixed or mitigated in the production phase: S-02 (mitigated by the host-only agent facet; the raw `guard.call` still trusts its caller by design), S-03, S-04, S-05 (mitigated), S-06, S-07, S-08 (mitigated), S-09, M2-21, M2-22a, M5-05 and the explain wording for uninterpretable values (DEC-43 to DEC-54).
 
 ## Register (source: security-engineer report 2026-10-30; resolution in DECISIONS.md)
 
@@ -152,7 +152,7 @@ Methods as before (static inspection, project checks, local PoC scripts on Windo
 
 Residual risks after the second round (not exhaustive):
 - the raw `guard.call` trusts its caller, so hosts must hand agents only `forAgent`;
-- capped server text can still carry a prompt injection; pins are the only full control and stay opt-in;
+- capped server text can still carry a prompt injection; pins are opt-in and cover only name, description and inputSchema, not all model-visible metadata or runtime behaviour;
 - within one best-effort class, a party that chooses the signature (a server, for forwarded rows) can exhaust that class's per-signature guarantee; drops stay counted;
 - the Windows handle race on the temp key file (N4);
 - the key file owner is not checked;
@@ -163,7 +163,7 @@ Residual risks after the second round (not exhaustive):
 - POSIX and macOS behaviour is checked only by CI.
 
 ## Round r1 (2026-12-01): open items and a first-pass re-read of the DEC-50..55 commits
-Method: the author of the r1 fixes re-read the DEC-50..55 diff (be11400..1f17358) and ran the project's tests. No independent reviewer was involved, so this is **not** an independent re-review. Static reading, the project's tests and local probes only. No penetration testing, no dependency audit. This section records evidence found; it makes no claim of security. The r1 changes have not been independently reviewed.
+Method: the author of the r1 fixes re-read the DEC-50..55 diff (be11400..1f17358) and ran the project's tests. No independent reviewer was involved, so this is **not** an independent re-review. Static reading, the project's tests and local probes only. No penetration testing, no dependency audit. This section records evidence found; it makes no claim of security. The independent follow-up is recorded in the next section.
 
 | Id | Sev | Finding | Status |
 |---|---|---|---|
@@ -175,3 +175,14 @@ Method: the author of the r1 fixes re-read the DEC-50..55 diff (be11400..1f17358
 | M3-12, M3-13 | Low | Register entries were stale | Closed (already fixed and tested) |
 
 Read and found no defect in: the per-argument explanation flag (DEC-54 / DEC-55 revision), per-class signature sets (DEC-55), the temp-file sweep (age-gated, name pattern and regular files only), protocolVersion refusal, forwarded client notification rows. Not covered: Windows ACL behaviour on localised systems, POSIX and macOS (CI only), real third-party MCP servers.
+
+
+## Independent round r1 review (2026-12-01)
+Static inspection of the r1 diff and DEC-50..55 paths, targeted Windows tests and the project checks; no penetration test, third-party server, localised Windows, or POSIX/macOS execution. Three added tests were first run against the previous code and failed, then passed with DEC-58.
+
+- **R2-1, Low, fixed:** title, annotations and outputSchema changed without a `tools_replaced` row or list-change notification. The audit/list hash covers all whitelisted fields; legacy policy pins still exclude those three fields (DEC-58).
+- **R2-2, Low, fixed:** a property named `default` or `enum` was mistaken for a literal subtree and could hide the tool. Schema maps are distinguished from keywords.
+- **R2-3, Low, fixed:** an unknown schema keyword containing an over-long `description` was shortened, potentially changing extension data. Unknown subtrees and annotations now fail closed on long strings.
+- **ACL:** the added DELETE right belongs to the same trusted account; any additional unprivileged ACE remains rejected. Directory protection, file owner validation and the Windows creation handle race remain deployment limits.
+- **M2-05 / M3-11 / M4-02:** retain acceptance, with the sidecar content claim corrected in DEC-57; a live WAL can contain event data.
+- **DEC-50..55 review:** inspected lexical path and URL matching, per-predicate deny uncertainty, snapshot/provenance and sticky session taint, registry swap and decision-before-execute failure paths, and forwarded-message taint. No additional confirmed bypass was found in this pass. The matchers depend on sink parity and symlink/junction containment; taint does not cover already-decided concurrent calls or survive a restart.
