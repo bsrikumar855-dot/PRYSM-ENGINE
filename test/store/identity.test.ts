@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { userInfo } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { existsSync, unlinkSync } from 'node:fs';
 import { openStore, currentAclUser, parseWhoami } from '../../src/store/index.ts';
 import { tmpDir, cleanup, dbPath } from '../support/tmp.ts';
 
@@ -75,4 +76,25 @@ test('Windows: one failed token lookup is not remembered for the life of the pro
   const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, SystemRoot: realRoot } });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout.trim()), { first: null, secondOk: true });
+});
+
+test('Windows: on a directory where the owner has Modify but not delete-child, the created key can still be removed by its owner (DEC-59)', { skip: process.platform !== 'win32' }, () => {
+  const sys32 = join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32');
+  const who = parseWhoami(spawnSync(join(sys32, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }).stdout);
+  assert.ok(who !== null);
+  const dir = tmpDir();
+  const icacls = (args: string[]): void => { assert.equal(spawnSync(join(sys32, 'icacls.exe'), args, { encoding: 'utf8' }).status, 0, args.join(' ')); };
+  // only the owner, Modify (no Full control, so no delete-child): inheritance removed, inherited entries gone
+  icacls([dir, '/inheritance:r', '/grant:r', '*' + who.sid + ':(OI)(CI)(M)']);
+  try {
+    const kp = join(dir, 'restricted.key');
+    const s = openStore({ path: dbPath(dir), keyPath: kp });
+    assert.equal(s.keyProtection(), 'acl');
+    s.close();
+    assert.ok(existsSync(kp));
+    unlinkSync(kp); // EPERM with a (R,W) grant, see DEC-59
+    assert.equal(existsSync(kp), false);
+  } finally {
+    icacls([dir, '/grant:r', '*' + who.sid + ':(OI)(CI)(F)']); // so cleanup() can remove the directory
+  }
 });
