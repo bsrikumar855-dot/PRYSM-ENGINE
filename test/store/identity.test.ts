@@ -4,6 +4,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { userInfo } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { openStore, currentAclUser, parseWhoami } from '../../src/store/index.ts';
 import { tmpDir, cleanup, dbPath } from '../support/tmp.ts';
 
@@ -47,4 +48,14 @@ test('Windows / M2-22a: a key whose only entry is OTHERDOM\\<same user name> is 
   const mine = openStore({ path: dbPath(tmpDir()), keyPath, aclReader: (kp) => aclOut(kp, [me.toUpperCase() + ':(R,W)']) });
   assert.equal(mine.keyProtection(), 'acl');
   mine.close();
+});
+
+test('Windows: the key the store creates can be deleted by its owner (DELETE is granted next to read and write)', { skip: process.platform !== 'win32' }, () => {
+  const dir = tmpDir();
+  const kp = join(dir, 'own.key');
+  const s = openStore({ path: dbPath(dir), keyPath: kp });
+  assert.equal(s.keyProtection(), 'acl');
+  s.close();
+  const out = spawnSync(join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32', 'icacls.exe'), [kp], { encoding: 'utf8' }).stdout;
+  assert.match(out, /\(R,W,D\)/, 'the owner entry carries D, so removing the key does not depend on rights over the parent directory');
 });

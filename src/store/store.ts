@@ -542,7 +542,7 @@ function applyAcl(keyPath: string, user: string): void {
     // grant by SID when the token was read (no name lookup); an injected aclUser is granted by name
     const tu = windowsTokenUser();
     const grantee = tu !== null && tu.name.toLowerCase() === user.toLowerCase() ? '*' + tu.sid : user;
-    spawnSync(sys32('icacls.exe'), [keyPath, '/inheritance:r', '/grant:r', grantee + ':(R,W)'], o);
+    spawnSync(sys32('icacls.exe'), [keyPath, '/inheritance:r', '/grant:r', grantee + ':(R,W,D)'], o);
     // explicit SYSTEM / Administrators entries removed by SID, so the result does not depend on the display language
     spawnSync(sys32('icacls.exe'), [keyPath, '/remove:g', '*S-1-5-18', '*S-1-5-32-544'], o);
   } catch {
