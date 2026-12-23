@@ -38,6 +38,8 @@ commands:
          [--anchor <file> | --anchor-log <file>] [--expect-pruned <file> | --expect-pruned-log <file>]
          [--allow-pruned] [--title t] [--scan-limit n (default 2000000, min 1000)] [--force]
       Write a static, self-contained HTML report. Refuses to overwrite a file not created by report unless --force.
+  proxy --policy <file> --db <file> [flags] -- <server-command> [args...]
+      Run the enforcing MCP stdio proxy in front of a server. Flags and exit codes are in the README.
   help
       Show this text.
 

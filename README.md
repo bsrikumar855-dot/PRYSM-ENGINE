@@ -19,7 +19,7 @@ Node.js 24 or newer. No runtime dependencies. Development dependencies: TypeScri
 
 ```bash
 npm install --ignore-scripts
-npm test            # full suite (622 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
+npm test            # full suite (624 tests, 2 skipped on Windows; about 40-60 s on the benchmark machine)
 npm run typecheck
 npm run corpus      # labelled adversarial policy corpus (563 cases: 435 decision, 128 policy-load)
 npm run eval        # accuracy runner incl. 326-case benign set (prints known false positives)
@@ -61,6 +61,8 @@ A policy is strict JSON: default deny, `deny` beats `permit`, no priorities. See
 ## MCP stdio proxy (the enforcing mode)
 
 The proxy sits between an MCP client (the agent host) and a real MCP server, in a separate process. Only `tools/call` is policy-enforced; other methods are on a short allowlist or refused.
+
+From an installed `prysm-engine` package the command is `prysm proxy` with the same flags; from a clone:
 
 ```bash
 node src/proxy/bin.ts --policy policy.json --db /secure/audit.db --key-path /secure/audit.key \

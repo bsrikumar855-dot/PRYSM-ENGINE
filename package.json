@@ -1,17 +1,27 @@
 {
-  "name": "prysm",
+  "name": "prysm-engine",
   "version": "0.1.1",
-  "private": true,
   "description": "PRYSM: deterministic runtime policy gate for AI agent tool calls",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bsrikumar855-dot/PRYSM-ENGINE.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
   },
   "bin": {
-    "prysm": "src/cli/bin.ts"
+    "prysm": "dist/cli/bin.js"
   },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "node --test --no-warnings=ExperimentalWarning \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "corpus": "node --no-warnings=ExperimentalWarning eval/run-corpus.ts",
@@ -22,10 +32,11 @@
     "bench:quick": "node --no-warnings=ExperimentalWarning bench/run.ts --quick",
     "eval": "node --no-warnings=ExperimentalWarning eval/run-benchmark.ts",
     "diff": "node --no-warnings=ExperimentalWarning eval/diff/run-diff.ts",
-    "demo": "node --no-warnings=ExperimentalWarning examples/support-agent/demo.ts"
+    "demo": "node --no-warnings=ExperimentalWarning examples/support-agent/demo.ts",
+    "smoke:package": "node --no-warnings=ExperimentalWarning smoke/package-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.7.0"
   }
 }
