@@ -42,3 +42,22 @@ jobs:
         run: npm run diff -- --seeds 20261102 --out diff-report.json
       - name: Sample application, with and without PRYSM
         run: npm run demo
+
+  package:
+    name: package / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install (no install scripts)
+        run: npm ci --ignore-scripts
+      - name: Pack, install the tarball in an empty directory, run help and a proxy round trip
+        run: npm run smoke:package

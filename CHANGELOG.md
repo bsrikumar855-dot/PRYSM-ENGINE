@@ -2,6 +2,14 @@
 
 All notable changes. Dates are UTC. Decisions (DEC-nn) are in `docs/auto-builder/DECISIONS.md`; findings (S-nn, F-nn, M-nn) in `docs/auto-builder/SECURITY-REVIEW.md`.
 
+## Unreleased (packaging, 2026-12-23)
+
+Not published.
+
+- The package is now `prysm-engine` with the command `prysm`, built to `dist/` (`npm run build`, run by `prepack`). `prysm proxy ...` runs the MCP proxy.
+- Development dependency: TypeScript 5.7 or newer (for `rewriteRelativeImportExtensions`).
+- CI packs, installs and exercises the tarball on Ubuntu, Windows and macOS (`npm run smoke:package`).
+
 ## Unreleased (production phase, 2026-12-01; DEC-68)
 
 Not published. Not independently reviewed.
